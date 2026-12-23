@@ -3,7 +3,7 @@
 与 Swift 版共用同一套设计令牌（由 `lg-export-tokens` 导出），基于 **React 19 + TypeScript 5 + Vite 6 + 原生 CSS Variables** 构建，零额外 UI / CSS / 图标 / 图表框架依赖。
 
 - **在线演示（GitHub Pages）**：[https://jiliang6666.github.io/LiquidGlassUI/](https://jiliang6666.github.io/LiquidGlassUI/)
-- **界面截图**：参见仓库根目录 [README.md](../README.md#组件展示与视觉预览)。
+- **界面截图**：参见仓库根目录 [README.md](../README.md#在线互动演示与实拍截图)。
 
 ## 快速开始
 
