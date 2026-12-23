@@ -1,0 +1,29 @@
+{
+  "name": "liquid-glass-ui-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/core.test.ts",
+    "bench": "node --experimental-strip-types tests/bench.mjs",
+    "tokens:export": "cd .. && swift run lg-export-tokens --format both --output web/src/styles/generated"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  },
+  "overrides": {
+    "rollup": "npm:@rollup/wasm-node@4.68.8"
+  }
+}
