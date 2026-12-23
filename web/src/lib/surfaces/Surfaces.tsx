@@ -109,7 +109,7 @@ export function LGCard({
       className={`lg-card ${interactive ? 'lg-card-interactive lg-focusable' : ''} ${className}`}
       data-elevated={elevated ? 'true' : 'false'}
       data-selected={selected ? 'true' : 'false'}
-      tabIndex={interactive ? 0 : rest.tabIndex}
+      tabIndex={rest.tabIndex ?? (interactive ? 0 : undefined)}
       style={cardStyle}
       {...rest}
     >

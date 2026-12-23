@@ -303,4 +303,49 @@ struct KitTests {
         notifications.dismiss(id: nIDs[5])
         #expect(notifications.items.count == 4)
     }
+
+    @Test("LGTaskProgressMath clamps edge inputs and LGActionCard/LGTaskProgressCard overloads compile")
+    func taskProgressAndActionCardContracts() {
+        #expect(LGTaskProgressMath.fraction(current: 0, total: 0) == 0)
+        #expect(LGTaskProgressMath.percentage(current: 5, total: -2) == 0)
+        #expect(LGTaskProgressMath.fraction(current: -3, total: 10) == 0)
+        #expect(LGTaskProgressMath.fraction(current: 15, total: 10) == 1)
+        #expect(LGTaskProgressMath.percentage(current: 3, total: 4) == 75)
+
+        // Radius resolution avoids double-scaling under non-standard corner presets.
+        var pillConfig = LGComponentConfig.default
+        pillConfig.corners = .pill
+        let defaultPill = LGTaskProgressMath.resolvedCardRadius(explicit: nil, override: nil, base: LG.Radius.md, config: pillConfig)
+        #expect(defaultPill.effectiveRadius == pillConfig.scaledRadius(LG.Radius.md))
+        #expect(defaultPill.explicitOverride == nil)
+        let explicitZero = LGTaskProgressMath.resolvedCardRadius(explicit: 0, override: 10, base: LG.Radius.md, config: pillConfig)
+        #expect(explicitZero.effectiveRadius == 0)
+        #expect(explicitZero.explicitOverride == 0)
+        let fromOverride = LGTaskProgressMath.resolvedCardRadius(explicit: nil, override: 14, base: LG.Radius.md, config: pillConfig)
+        #expect(fromOverride.effectiveRadius == 14)
+        #expect(fromOverride.explicitOverride == 14)
+
+        let actionCard = LGActionCard(
+            title: "模块扩展",
+            subtitle: "v1.2.0",
+            tagText: "工具",
+            statusText: "已就绪",
+            systemImage: "puzzlepiece.extension"
+        ) {}
+        let progressCard = LGTaskProgressCard(
+            title: "资源同步",
+            isActive: true,
+            statusText: "进行中",
+            current: 18,
+            total: 24,
+            activeItemName: "theme-tokens.json",
+            detail: "正在校验对比度"
+        ) {
+            HStack {
+                LGStatPill(count: 16, label: "完成", color: .green)
+                LGStatPill(count: 2, label: "跳过", color: .orange)
+            }
+        }
+        _ = (actionCard, progressCard)
+    }
 }

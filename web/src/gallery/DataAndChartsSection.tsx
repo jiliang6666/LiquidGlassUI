@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+  LGActionCard,
   LGActivityRings,
   LGAreaChart,
   LGAvatarGroup,
@@ -23,6 +24,7 @@ import {
   LGKeyValueRow,
   LGLineChart,
   LGMetricTile,
+  LGPosterCardContent,
   LGRangeBarChart,
   LGScatterChart,
   LGSectionHeader,
@@ -32,9 +34,11 @@ import {
   LGStatisticCard,
   LGStatPill,
   LGStatusChip,
+  LGTaskProgressCard,
   LGTimeline,
   LGWaterfallChart,
   useLGTheme,
+  useLGToast,
   type LGChartStyle,
   type LGGridColumn,
 } from '../lib/index.ts';
@@ -64,6 +68,7 @@ const MONTHS = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月'];
 
 export function DataAndChartsSection() {
   const { colors, chartStyle, effectiveChartStyle, setChartStyle, usesDynamicGlass } = useLGTheme();
+  const { push } = useLGToast();
   const countdownTarget = useMemo(() => Date.now() + 8 * 3600_000 + 24 * 60_000, []);
   const columns: LGGridColumn<DemoRow>[] = [
     { id: 'name', title: '组件名称', width: 200, sortable: true, resizable: true, sortValue: (r) => r.name, render: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
@@ -374,6 +379,99 @@ export function DataAndChartsSection() {
           <LGEntityRowCard title="LiquidGlassUI Web" subtitle="零依赖 React 设计系统" icon="sparkles" badge="v0.1.0" />
         </div>
       </LGSimpleGrid>
+
+      {/* ActionCard, TaskProgressCard & PosterCardContent */}
+      <LGCard padding={18}>
+        <LGSectionHeader title="通用操作卡、任务进度卡与 2:3 海报骨架" subtitle="与 Swift 版对齐的业务组合卡片原语，自动跟随色系与液态玻璃开关" icon="layers" />
+        <LGSimpleGrid minItemWidth={260} gap={14}>
+          <div className="lg-col" style={{ gap: 10 }}>
+            <LGActionCard
+              title="色彩令牌同步器"
+              subtitle="v1.2.0"
+              tagText="工具"
+              statusText="已就绪"
+              statusTone="success"
+              icon="paintpalette"
+              onClick={() => push({ title: '已打开「色彩令牌同步器」详情', tone: 'info' })}
+            />
+            <LGActionCard
+              title="无障碍对比度审计"
+              subtitle="v0.9.4"
+              tagText="校验"
+              statusText="待更新"
+              statusTone="warning"
+              icon="shield"
+              tint={colors.warning}
+              onClick={() => push({ title: '发现可用更新 v1.0.0', tone: 'warning' })}
+            />
+          </div>
+          <LGTaskProgressCard
+            title="资源构建"
+            isActive
+            statusText="运行中"
+            current={18}
+            total={24}
+            activeItemName="liquid-glass.css"
+            detail="正在校验浅/深色 WCAG AA 对比度"
+            footer={
+              <>
+                <LGStatPill label="成功" value="16" tint={colors.success} />
+                <LGStatPill label="警告" value="2" tint={colors.warning} />
+                <LGStatPill label="失败" value="0" tint={colors.danger} />
+              </>
+            }
+          />
+          <div className="lg-row" style={{ gap: 12, alignItems: 'flex-start' }}>
+            <LGPosterCardContent
+              width={116}
+              title="云山积雪主题集"
+              subtitle="2026"
+              metadataTrailing={<LGStatusChip label="默认" tone="info" />}
+              artwork={
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    background: `radial-gradient(circle at 28% 22%, ${colors.pigmentPrimary}, ${colors.accent} 58%, ${colors.pigmentSecondary})`,
+                  }}
+                />
+              }
+              posterOverlay={
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 6,
+                    right: 6,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    background: 'rgba(12, 16, 24, 0.58)',
+                    color: '#FFF',
+                  }}
+                >
+                  2:3
+                </span>
+              }
+            />
+            <LGPosterCardContent
+              width={116}
+              stylePreset="compact"
+              title="珊瑚海盐撞色"
+              subtitle="14 色系"
+              artwork={
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    background: `linear-gradient(135deg, ${colors.highlight}, ${colors.accentSecondary} 55%, ${colors.chartTertiary})`,
+                  }}
+                />
+              }
+            />
+          </div>
+        </LGSimpleGrid>
+      </LGCard>
     </div>
   );
 }

@@ -32,6 +32,7 @@ import {
   LGGaugeMath,
   LGScrollBarMath,
   LGSlideToConfirmMath,
+  LGTaskProgressMath,
   parsePageInput,
   snappedSliderValue,
   stepSegmentedValue,
@@ -209,4 +210,14 @@ test('LGChartMath survives empty, constant, NaN/Infinity, negative, and spike in
   assert.equal(LGChartMath.formatSignedValue(-15.5), '−15.5');
   assert.equal(LGChartMath.formatSignedValue(0), '0');
   assert.equal(LGChartMath.formatSignedValue(Number.NaN), '—');
+});
+
+test('LGTaskProgressMath clamps zero, negative, non-finite, and overflow values', () => {
+  assert.equal(LGTaskProgressMath.fraction(0, 0), 0);
+  assert.equal(LGTaskProgressMath.percentage(5, -2), 0);
+  assert.equal(LGTaskProgressMath.fraction(Number.NaN, 10), 0);
+  assert.equal(LGTaskProgressMath.fraction(3, Number.POSITIVE_INFINITY), 0);
+  assert.equal(LGTaskProgressMath.fraction(-4, 10), 0);
+  assert.equal(LGTaskProgressMath.fraction(14, 10), 1);
+  assert.equal(LGTaskProgressMath.percentage(3, 4), 75);
 });

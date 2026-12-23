@@ -529,7 +529,7 @@ rootView
 | **基础与排版** | `LGText`（18 档排版层级，11pt 底限）、`LGIcon`、`LGPigmentBackground`、`LGSplitter`、`LGScrollView`、`LGWatermark`、`LGAppShell` |
 | **表单与输入** | `LGInput`、`LGSearchField`、`LGSecureField`、`LGInputOTP`、`LGInputTag`、`LGSelectField`、`LGMultiSelect`、`LGCascader`、`LGTreeSelect`、`LGGlassSlider`、`LGRangeSlider`、`LGDateRangePicker`、`LGTimePicker`、`LGColorPicker`、`LGTransfer`、`LGUploadDropzone`、`LGRatingBar` |
 | **导航与布局** | `LGSidebar`、`LGPageHeader`、`LGTabs`、`LGSegmentedTabs`、`LGBreadcrumb`、`LGSteps`、`LGDropdown`、`LGPaginationBar`、`LGBacktop`、`LGToolbar`、`LGDock` |
-| **数据展示** | `LGStatisticCard`、`LGRollingNumber`、`LGGauge`、`LGActivityRings`、`LGAvatarGroup`、`LGBadge`、`LGDataGrid`、`LGCarousel`、`LGTimeline`、`LGTree`、`LGDescriptions`、`LGImageLightbox` |
+| **数据展示** | `LGStatisticCard`、`LGRollingNumber`、`LGGauge`、`LGActivityRings`、`LGAvatarGroup`、`LGBadge`、`LGDataGrid`、`LGActionCard`、`LGTaskProgressCard`、`LGPosterCardContent`、`LGCarousel`、`LGTimeline`、`LGTree`、`LGDescriptions`、`LGImageLightbox` |
 | **反馈与弹层** | `LGDialog`、`LGDrawer`、`LGConfirmationDialog`、`LGPopconfirm`、`LGPopover`、`LGAlert`、`LGNotice`、`LGTip`、`LGToastCenter`、`LGProgress`、`LGSkeletonGroup`、`LGEmptyState`、`LGResult` |
 | **交互模式** | `LGFocusButton`、`LGActionButton`（异步防连点）、`LGSlideToConfirm`（惯性滑动确认）、`LGCommandPalette`（`⌘K` 模糊搜索）、`LGHoverCard`、`LGUndoStack` / `LGUndoToast`、`LGTourOverlay` |
 | **12 类图表** | 折线、面积、迷你趋势线、复合图、柱状图、环形图、区间条/甘特、瀑布图、散点/气泡、热力矩阵、直方图 + KDE、箱线图 |
@@ -543,7 +543,7 @@ rootView
 - **基础与布局（`Basic/`、`Kit/`）**：`LGScrollView`、`LGSplitter`、`LGDivider`、`LGSoftDivider`、`LGWatermark`、`LGFlowLayout`、`LGContainer`、`LGSimpleGrid`、`LGCenter`、`LGStack`、`LGGroup`、`LGSpacer`、`LGAppShell`
 - **玻璃与交互模式（`Patterns/`）**：`LGGlassVariant`、`.lgGlass()`、`LGTintedBudget`、`.lgSheetSurface(detent:)`、`LGActionButton`、`LGSlideToConfirm`、`LGToolbar` / `LGToolbarGroup` / `LGToolbarSpacer` / `LGToolbarButton`、`.lgScrollEdgeFade()`、`LGDock`、`LGCommandPalette`、`LGFuzzy`、`LGCommandRecents`、`LGHoverCard`、`LGTip` / `LGTipStore`、`LGUndoStack` / `.lgUndoShortcuts()` / `LGUndoToast`、`LGToastCenter` / `LGToastStack` / `.lgToastOverlay()`
 - **表单与选择（`Controls/`、`Kit/`）**：`LGForm`、`LGFormItem`、`LGInput`、`LGSearchField`、`LGSecureField`、`LGTextEditor`、`LGInputOTP`、`LGInputTag`、`LGAutocomplete`、`LGMentionInput`、`LGSelectField`、`LGMultiSelect`、`LGSegmentedControl`、`LGToggleButton`、`LGToggleGroup`、`LGCascader`、`LGTreeSelect`、`LGSwitch`、`LGCheckbox`、`LGCheckboxGroup`、`LGInputNumber`、`LGRadioGroup`、`LGRatingBar`、`LGStepper`、`LGGlassSlider`、`LGThrottledSlider`、`LGRangeSlider`、`LGCalendar`、`LGDatePicker`、`LGDateRangePicker`、`LGTimePicker`、`LGTimeInput`、`LGColorPicker`、`LGColorPickerPanel`、`LGTransfer`、`LGUploadDropzone`
-- **数据展示（`DataDisplay/`、`Kit/`）**：`LGRollingNumber`、`LGStatisticCard`、`LGGauge`、`LGActivityRings`、`LGAvatar`、`LGAvatarGroup`、`LGBadge` / `.lgBadge(...)`、`LGDataGrid`、`LGStatistic`、`LGCountdown`、`LGMetricTile`、`LGMetricBand`、`LGStatPill`、`LGCarousel`、`LGCollapse`、`LGDisclosureCard`、`LGDescriptions`、`LGKeyValueRow`、`LGTimeline`、`LGTree`、`LGDataTable`、`LGTableSurface`、`LGImage`、`LGImageLightbox`、`LGResult`、`LGTourOverlay`、`LGStatusChip`、`LGFilterChip`、`LGTag`、`LGSkeleton`、`LGSkeletonParagraph`、`LGSkeletonGroup`、`LGProgress`、`LGGradientProgressBar`、`LGProgressRing`、`LGPulsingGlow`、`LGPosterCardContent`、`LGEntityRowContent`、`LGEntityRowCard`、`LGIconBadge`、`LGInfiniteScrollSentinel`
+- **数据展示（`DataDisplay/`、`Kit/`）**：`LGRollingNumber`、`LGStatisticCard`、`LGGauge`、`LGActivityRings`、`LGAvatar`、`LGAvatarGroup`、`LGBadge` / `.lgBadge(...)`、`LGDataGrid`、`LGStatistic`、`LGCountdown`、`LGMetricTile`、`LGMetricBand`、`LGStatPill`、`LGCarousel`、`LGCollapse`、`LGDisclosureCard`、`LGDescriptions`、`LGKeyValueRow`、`LGTimeline`、`LGTree`、`LGDataTable`、`LGTableSurface`、`LGImage`、`LGImageLightbox`、`LGResult`、`LGTourOverlay`、`LGStatusChip`、`LGFilterChip`、`LGTag`、`LGSkeleton`、`LGSkeletonParagraph`、`LGSkeletonGroup`、`LGProgress`、`LGGradientProgressBar`、`LGProgressRing`、`LGPulsingGlow`、`LGPosterCardContent`、`LGEntityRowContent`、`LGEntityRowCard`、`LGActionCard`、`LGTaskProgressCard`、`LGTaskProgressMath`、`LGIconBadge`、`LGInfiniteScrollSentinel`
 - **导航组件（`Navigation/`）**：`LGSidebar`、`LGMenu`、`LGPageHeader`、`LGSegmentedTabs`、`LGTabs`、`LGBreadcrumb`、`LGSteps`、`LGDropdown`、`LGAnchor`、`LGAffixContainer`、`LGBacktop`、`LGPaginationBar`、`LGSheetTopBar`、`LGSheetTitle`、`LGSheetIconButton`、`.lgSheetFrame()`、`LGTrailingPanel`、`LGBackSlot`、`LGWindowDragStrip`、`LGWindowAnchor`、iOS `.lgDualEdgeSwipeBack()` / `.lgHorizontalTabSwipe()`
 - **反馈组件（`Feedback/`）**：`LGAlert`、`LGNotice`、`LGCallout`、`LGToastManager` / `.lgToastHost()`、`LGMessageManager` / `.lgMessageHost()`、`LGNotificationManager` / `.lgNotificationHost()`、`LGPopconfirm`、`LGPopover`、`.lgDialog()`、`.lgDrawer()`、`.lgConfirmationDialog()`、`LGConfirmationRole`、`LGConfirmationCancelPlacement`、`.lgLoading()`、`LGEmptyState` / `LGUnavailableView` / `LGEmptyPlaceholder`、`LGRefreshWarningBanner`、`LGStatusDetailContent`、`LGCopyButton`、`LGFloatingActionButton`
 - **图表组件（`Charts/`）**：`LGLineChart`、`LGBarChart`、`LGAreaChart`、`LGDonutChart`、`LGSparkline`、`LGComposedChart`、`LGScatterChart`、`LGRangeBarChart`、`LGHeatMap`、`LGHistogram`、`LGBoxPlot`、`LGWaterfallChart`、`LGChartSyncGroup`、`LGChartHeader`、`LGChartDataTable`
@@ -578,7 +578,7 @@ VStack(spacing: LG.Space.md) {
 ### 4.3 高频交互模式代码片段
 
 <details>
-<summary><strong>展开查看：通知中心 · <code>⌘K</code> 命令面板 · 撤销栈 · 防连点与滑动确认 · 虚拟化数据网格</strong></summary>
+<summary><strong>展开查看：通知中心 · <code>⌘K</code> 命令面板 · 撤销栈 · 防连点与滑动确认 · 通用操作卡/进度卡 · 虚拟化数据网格</strong></summary>
 
 #### 通知中心 `LGToastCenter`（重复聚合、悬停暂停、6 角定位）
 
@@ -632,6 +632,34 @@ LGActionButton("发布变更", systemImage: "paperplane", minimumPendingDuration
 }
 LGSlideToConfirm(title: "滑动以清空缓存", tint: theme.danger, resetsAfter: .seconds(2)) {
     try await clearAllCaches()
+}
+```
+
+#### 通用操作卡与任务进度卡（`LGActionCard` / `LGTaskProgressCard`）
+
+```swift
+LGActionCard(
+    title: "色彩令牌同步器",
+    subtitle: "v1.2.0",
+    tagText: "工具",
+    statusText: "已就绪",
+    statusTint: theme.success,
+    systemImage: "paintpalette"
+) { openDetail() }
+
+LGTaskProgressCard(
+    title: "资源构建",
+    isActive: true,
+    statusText: "运行中",
+    current: 18,
+    total: 24,
+    activeItemName: "liquid-glass.css",
+    detail: "正在校验对比度"
+) {
+    HStack(spacing: LG.Space.sm) {
+        LGStatPill(count: 16, label: "成功", color: theme.success)
+        LGStatPill(count: 2, label: "警告", color: theme.warning)
+    }
 }
 ```
 
@@ -703,11 +731,11 @@ LiquidGlassUI/
 │   └── LGExportTokens/        # tokens.json / liquid-glass.css 导出 CLI
 ├── Examples/
 │   └── LiquidGlassGallery/    # macOS 交互式 SwiftUI 预览应用
-├── Tests/                     # 11 个测试套件，共 86 项 Swift 单元测试与基准
+├── Tests/                     # 11 个测试套件，共 87 项 Swift 单元测试与基准
 ├── web/                       # React 19 + TypeScript 5 + Vite 6 网页版组件库与演示站
 │   ├── src/lib/               # 可复用组件库（导出入口 index.ts）
 │   ├── src/gallery/           # 7 大分区交互式演示页（GitHub Pages 站点源）
-│   └── tests/                 # 11 项纯函数单测（core.test.ts）与性能基准（bench.mjs）
+│   └── tests/                 # 12 项纯函数单测（core.test.ts）与性能基准（bench.mjs）
 ├── docs/screenshots/          # 双端演示截图
 └── .github/workflows/         # ci.yml（macOS/iOS/Web）与 pages.yml（GitHub Pages）
 ```
@@ -717,9 +745,9 @@ LiquidGlassUI/
 | Swift（macOS / iOS） | React 网页版（`web/`） |
 | :--- | :--- |
 | `swift build` — 编译全部目标 | `cd web && npm ci` — 安装依赖 |
-| `swift test` — 11 套件 / **86 项**测试 | `npm run dev` — 开发预览（`:5173`） |
+| `swift test` — 11 套件 / **87 项**测试 | `npm run dev` — 开发预览（`:5173`） |
 | `swift test -c release --filter PerformanceBenchmarksTests` | `npm run typecheck` — TS 严格检查 |
-| `swift run LiquidGlassGallery` — 启动 SwiftUI 预览 | `npm test` — **11 项**单测（Node `22.6+`） |
+| `swift run LiquidGlassGallery` — 启动 SwiftUI 预览 | `npm test` — **12 项**单测（Node `22.6+`） |
 | `xcodebuild build -scheme LiquidGlassUI -destination 'platform=iOS Simulator,id=<SIM_UDID>' -skipPackagePluginValidation -quiet` | `npm run bench` / `npm run build` / `npm run preview` |
 
 > **GitHub Pages 自动部署**：[`web/vite.config.ts`](web/vite.config.ts) 已配置 `base: './'`，推送至 `main` 的 `web/**` 变更会自动触发 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 构建并发布到 [https://jiliang6666.github.io/LiquidGlassUI/](https://jiliang6666.github.io/LiquidGlassUI/)。

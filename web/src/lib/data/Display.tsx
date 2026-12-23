@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { LGIcon } from '../core/icons.tsx';
-import { LGActivityRingMath, LGAvatarGroupMath, LGBadgeMath, LGGaugeMath } from '../core/math.ts';
-import { scaledRadius } from '../core/spec.ts';
-import { useLGTheme } from '../core/theme.tsx';
+import { LGActivityRingMath, LGAvatarGroupMath, LGBadgeMath, LGGaugeMath, LGTaskProgressMath } from '../core/math.ts';
+import { resolveCornerRadius, scaledRadius } from '../core/spec.ts';
+import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGCard, LGPanelGlass } from '../surfaces/Surfaces.tsx';
 import { LGCopyButton, LGIconButton } from '../controls/Buttons.tsx';
+import { LGGradientProgressBar } from '../feedback/ProgressAndEmpty.tsx';
 
 // MARK: - SectionHeader & KeyValueRow
 
@@ -186,27 +187,54 @@ export function LGBadge({ count, maxCount = 99, tint, soft = false }: { count: n
   );
 }
 
-export function LGIconBadge({ icon, tint, size = 34 }: { icon: string; tint?: string; size?: number }) {
+export const LGIconBadge = React.memo(function LGIconBadge({
+  icon = 'cube',
+  imageSrc,
+  imageAlt = '',
+  tint,
+  size = 34,
+}: {
+  icon?: string;
+  imageSrc?: string;
+  imageAlt?: string;
+  tint?: string;
+  size?: number;
+}) {
   const { colors } = useLGTheme();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const c = tint ?? colors.accent;
+  const showImg = Boolean(imageSrc) && failedSrc !== imageSrc;
   return (
     <span
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.3),
+        flexShrink: 0,
+        borderRadius: Math.round(size * 0.28),
+        overflow: 'hidden',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: `color-mix(in srgb, ${c} 18%, transparent)`,
+        background: `color-mix(in srgb, ${c} 16%, transparent)`,
         color: c,
         border: `0.6px solid color-mix(in srgb, ${c} 28%, transparent)`,
       }}
     >
-      <LGIcon name={icon} size={Math.round(size * 0.5)} />
+      {showImg ? (
+        <img
+          src={imageSrc}
+          alt={imageAlt}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(imageSrc ?? null)}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      ) : (
+        <LGIcon name={icon} size={Math.round(size * 0.5)} />
+      )}
     </span>
   );
-}
+});
 
 // MARK: - Metrics, Statistic, Countdown
 
@@ -646,3 +674,318 @@ export function LGEntityRowCard({
     </LGCard>
   );
 }
+
+/** Media poster content skeleton with configurable aspect ratio and zero built-in focus targets. */
+export const LGPosterCardContent = React.memo(function LGPosterCardContent({
+  title,
+  subtitle,
+  aspectRatio = 2 / 3,
+  cornerRadius,
+  stylePreset = 'standard',
+  width,
+  borderColor,
+  artwork,
+  posterOverlay,
+  metadataTrailing,
+}: {
+  title: string;
+  subtitle: string;
+  aspectRatio?: number;
+  cornerRadius?: number;
+  stylePreset?: 'standard' | 'compact';
+  width?: number | string;
+  borderColor?: string;
+  artwork: React.ReactNode;
+  posterOverlay?: React.ReactNode;
+  metadataTrailing?: React.ReactNode;
+}) {
+  const { config, colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const radius = resolveCornerRadius(cornerRadius, overrides, 14, config);
+  const titleSize = stylePreset === 'compact' ? 12 : 13;
+  const metaSize = stylePreset === 'compact' ? 10.5 : 11;
+  const lineGap = stylePreset === 'compact' ? 3 : 6;
+  const safeRatio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 2 / 3;
+  return (
+    <div style={{ width, display: 'flex', flexDirection: 'column', gap: 7, userSelect: 'none' }}>
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          aspectRatio: String(safeRatio),
+          borderRadius: radius,
+          overflow: 'hidden',
+          border: `0.75px solid ${borderColor ?? `color-mix(in srgb, ${colors.border} 65%, transparent)`}`,
+          background: 'color-mix(in srgb, var(--lg-fg) 6%, transparent)',
+        }}
+      >
+        <div style={{ position: 'absolute', inset: 0 }}>{artwork}</div>
+        {posterOverlay && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>{posterOverlay}</div>}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: lineGap }}>
+        <div
+          title={title}
+          style={{
+            fontSize: titleSize,
+            fontWeight: 600,
+            lineHeight: 1.35,
+            minHeight: `${titleSize * 1.35 * 2}px`,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+          }}
+        >
+          {title}
+        </div>
+        <div
+          className="lg-row lg-tabular lg-muted"
+          style={{ fontSize: metaSize, justifyContent: 'space-between', gap: 6 }}
+        >
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subtitle}</span>
+          {metadataTrailing}
+        </div>
+      </div>
+    </div>
+  );
+});
+
+/** Interactive summary card with icon badge, title, status pill, meta line, tag pill, and trailing chevron. */
+export const LGActionCard = React.memo(function LGActionCard({
+  title,
+  subtitle,
+  tagText,
+  statusText,
+  statusTone,
+  statusColor,
+  icon = 'cube',
+  imageSrc,
+  iconSize = 32,
+  tint,
+  cornerRadius,
+  showsChevron = true,
+  disabled = false,
+  onClick,
+  ariaLabel,
+}: {
+  title: string;
+  subtitle?: string;
+  tagText?: string;
+  statusText?: string;
+  statusTone?: 'info' | 'success' | 'warning' | 'danger';
+  statusColor?: string;
+  icon?: string;
+  imageSrc?: string;
+  iconSize?: number;
+  tint?: string;
+  cornerRadius?: number;
+  showsChevron?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  ariaLabel?: string;
+}) {
+  const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint;
+  const resolvedRadius = resolveCornerRadius(cornerRadius, overrides, 14, config);
+  const resolvedStatus =
+    statusColor ??
+    (statusTone === 'success'
+      ? colors.success
+      : statusTone === 'warning'
+        ? colors.warning
+        : statusTone === 'danger'
+          ? colors.danger
+          : statusTone === 'info'
+            ? colors.info
+            : (resolvedTint ?? colors.accent));
+  const isClickable = Boolean(onClick) && !disabled;
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={disabled ? undefined : onClick}
+      aria-label={ariaLabel ?? (statusText ? `${title}，${statusText}` : title)}
+      className="lg-focusable"
+      style={{
+        display: 'block',
+        width: '100%',
+        padding: 0,
+        border: 'none',
+        background: 'none',
+        color: 'inherit',
+        textAlign: 'left',
+        cursor: isClickable ? 'pointer' : disabled ? 'not-allowed' : 'default',
+        opacity: disabled ? 0.52 : 1,
+        borderRadius: resolvedRadius,
+      }}
+    >
+      <LGCard
+        interactive={isClickable}
+        tabIndex={-1}
+        padding={12}
+        tint={resolvedTint}
+        style={{ borderRadius: resolvedRadius }}
+      >
+        <div className="lg-row" style={{ gap: 10, alignItems: 'center' }}>
+          <LGIconBadge icon={icon} imageSrc={imageSrc} size={iconSize} tint={resolvedTint} />
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="lg-row" style={{ gap: 6 }}>
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {title}
+              </span>
+              {statusText && (
+                <span
+                  style={{
+                    flexShrink: 0,
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    color: resolvedStatus,
+                    background: `color-mix(in srgb, ${resolvedStatus} 13%, transparent)`,
+                  }}
+                >
+                  {statusText}
+                </span>
+              )}
+            </div>
+            <div className="lg-row" style={{ gap: 6 }}>
+              {subtitle && (
+                <span className="lg-text-caption lg-tabular lg-subtle" style={{ whiteSpace: 'nowrap' }}>
+                  {subtitle}
+                </span>
+              )}
+              {tagText && (
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 600,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    color: 'var(--lg-fg-muted)',
+                    background: 'color-mix(in srgb, var(--lg-fg) 7%, transparent)',
+                  }}
+                >
+                  {tagText}
+                </span>
+              )}
+              <span style={{ flex: 1 }} />
+              {showsChevron && <LGIcon name="chevronRight" size={12} style={{ color: 'var(--lg-fg-subtle)', flexShrink: 0 }} />}
+            </div>
+          </div>
+        </div>
+      </LGCard>
+    </button>
+  );
+});
+
+/** Task status & progress card with tabular percentage, gradient progress bar, active item line, and optional footer. */
+export const LGTaskProgressCard = React.memo(function LGTaskProgressCard({
+  title,
+  icon,
+  isActive = false,
+  statusText,
+  current,
+  total,
+  activeItemName,
+  detail,
+  tint,
+  cornerRadius,
+  footer,
+}: {
+  title: string;
+  icon?: string;
+  isActive?: boolean;
+  statusText?: string;
+  current: number;
+  total: number;
+  activeItemName?: string;
+  detail?: string;
+  tint?: string;
+  cornerRadius?: number;
+  footer?: React.ReactNode;
+}) {
+  const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const resolvedRadius = resolveCornerRadius(cornerRadius, overrides, 14, config);
+  const fraction = LGTaskProgressMath.fraction(current, total);
+  const percentage = LGTaskProgressMath.percentage(current, total);
+  const safeCur = Number.isFinite(current) ? Math.max(0, Math.floor(current)) : 0;
+  const safeTotal = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
+
+  return (
+    <LGCard padding="12px 14px" tint={isActive ? resolvedTint : undefined} style={{ borderRadius: resolvedRadius }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div className="lg-row" style={{ gap: 8, alignItems: 'center' }}>
+          <LGIcon
+            name={icon ?? (isActive ? 'zap' : 'activity')}
+            size={14}
+            style={{ color: isActive ? resolvedTint : colors.icon, flexShrink: 0 }}
+          />
+          <span style={{ fontSize: 12.5, fontWeight: 650 }}>{title}</span>
+          {statusText && (
+            <span style={{ fontSize: 11, fontWeight: 500, color: isActive ? resolvedTint : 'var(--lg-fg-muted)' }}>
+              {statusText}
+            </span>
+          )}
+          <span style={{ flex: 1 }} />
+          <span
+            className="lg-tabular"
+            style={{ fontSize: 22, fontWeight: 300, lineHeight: 1 }}
+            aria-label={`${title} ${percentage}%`}
+          >
+            {percentage}%
+          </span>
+        </div>
+
+        <div role="progressbar" aria-label={title} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
+          <LGGradientProgressBar progress={fraction} tint={resolvedTint} />
+        </div>
+
+        <div className="lg-row lg-text-caption lg-tabular" style={{ gap: 8, alignItems: 'baseline' }}>
+          <span className="lg-muted" style={{ flexShrink: 0 }}>
+            {safeCur} / {safeTotal}
+          </span>
+          {activeItemName && (
+            <span
+              className="lg-subtle"
+              title={activeItemName}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                textAlign: 'right',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {activeItemName}
+            </span>
+          )}
+        </div>
+
+        {detail && (
+          <div className="lg-row lg-text-caption lg-muted" style={{ gap: 5 }}>
+            <LGIcon name="refresh" size={11} style={{ color: resolvedTint, flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{detail}</span>
+          </div>
+        )}
+
+        {footer && <div className="lg-row-wrap" style={{ gap: 8 }}>{footer}</div>}
+      </div>
+    </LGCard>
+  );
+});

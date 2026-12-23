@@ -285,6 +285,36 @@ public struct GalleryKitDataDemo: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: LG.Space.sm) {
+                LGSectionHeader(title: "通用操作卡与任务进度卡", systemImage: "rectangle.stack")
+                LGSimpleGrid(minItemWidth: 260, spacing: .md) {
+                    LGActionCard(
+                        title: "色彩令牌同步器",
+                        subtitle: "v1.2.0",
+                        tagText: "工具",
+                        statusText: "已就绪",
+                        statusTint: theme.success,
+                        systemImage: "paintpalette",
+                        accessibilityHint: "查看模块详情"
+                    ) {}
+                    LGTaskProgressCard(
+                        title: "资源构建",
+                        isActive: true,
+                        statusText: "运行中",
+                        current: 18,
+                        total: 24,
+                        activeItemName: "liquid-glass.css",
+                        detail: "正在校验浅/深色对比度"
+                    ) {
+                        HStack(spacing: LG.Space.sm) {
+                            LGStatPill(count: 16, label: "成功", color: theme.success)
+                            LGStatPill(count: 2, label: "警告", color: theme.warning)
+                            LGStatPill(count: 0, label: "失败", color: theme.danger)
+                        }
+                    }
+                }
+            }
+
             dataGridView
         }
     }

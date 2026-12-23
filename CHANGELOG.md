@@ -2,6 +2,23 @@
 
 本文件记录 `LiquidGlassUI` 的所有重要变更，格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 与 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **双端通用业务卡片补齐**：
+  - Swift 与 React 双端新增 `LGActionCard`（图标徽章、标题、状态胶囊、副标题/标签与右侧箭头）、`LGTaskProgressCard`（标题/状态、等宽百分比、渐变进度条、当前条目与底部统计胶囊）及纯函数辅助 `LGTaskProgressMath`。
+  - React 端新增 `LGPosterCardContent`（与 Swift 对齐的 `2:3` 海报骨架、双行截断标题与 `standard` / `compact` 预设），并扩展 `LGIconBadge` 支持 `imageSrc` 图片加载与失败自动回退 SVG 图标。
+- **文档与演示页升级**：
+  - 根 `README.md` 按 6 大分类重构，补齐双端接入示例与展示截图；React 演示页默认切换为浅色模式。
+
+### 修复与优化
+
+- 修复 Swift `LGActionCard` / `LGTaskProgressCard` 与 React `LGCard` 在非标准圆角预设（如 `.pill`）下的圆角二次缩放问题，并消除 Swift 端冗余的 `.accessibilityElement(children: .combine)` 包裹与无显式圆角时的多余环境对象拷贝。
+- 修复 React 端 `LGActionCard` 内层 `LGCard` 产生重复 `tabIndex="0"` 嵌套焦点的问题，新增 `disabled` 与 `useLGOverrides()` 支持；修复 `LGIconBadge` 图片加载失败后更新 `imageSrc` 不恢复的缺陷，并补充 `loading="lazy" decoding="async"` 与 `React.memo` 渲染优化。
+- 重新基于公共源 `https://registry.npmjs.org` 生成 `web/package-lock.json`，修复 GitHub Pages 自动部署流程。
+- 单元测试总数提升至 Swift **87 项**、Web **12 项**。
+
 ## [0.1.0] - 2026-12-22
 
 首个开源预发布版本。

@@ -216,6 +216,16 @@ export const LGBadgeMath = {
   },
 };
 
+export const LGTaskProgressMath = {
+  fraction(current: number, total: number): number {
+    if (!Number.isFinite(current) || !Number.isFinite(total) || total <= 0) return 0;
+    return Math.min(1, Math.max(0, Math.max(0, current) / total));
+  },
+  percentage(current: number, total: number): number {
+    return Math.round(LGTaskProgressMath.fraction(current, total) * 100);
+  },
+};
+
 // MARK: - Data grid sort & selection logic
 
 export type LGSortDirection = 'none' | 'ascending' | 'descending';

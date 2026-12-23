@@ -90,9 +90,9 @@ npm run preview         # 预览生产构建产物 (http://127.0.0.1:4173)
   - `controls/`：按钮、异步防连点按钮、惯性滑动确认、开关、复选/单选/分段切换、评分、步进、输入框、OTP、标签输入、自动补全、@ 提及、滑块、双端滑块、色盘、级联/树选择/多选下拉、日历/日期区间/时间选择、穿梭框、上传
   - `layout/` & `navigation/`：布局原语、三栏应用壳、侧栏、页头、标签页、面包屑、步骤条、菜单、下拉、分页、回到顶部、悬浮玻璃工具栏、余弦放大程序坞
   - `feedback/`：对话框、抽屉、确认框、气泡确认、分步引导、图片灯箱、`⌘K` 模糊命令面板、一次性提示、6 方位堆栈通知中心、警告/提示条、进度条、300ms 防闪骨架组、空状态、结果页
-  - `data/` & `charts/`：头像组、徽章、指标卡、仪表盘、活动圆环、轮播、时间轴、折叠面板、高密度数据网格（排序/Shift 多选/列宽拖拽/展开详情）、12 类响应式 SVG 图表
+  - `data/` & `charts/`：头像组、徽章、支持图片回退的 `LGIconBadge`、指标卡、通用操作卡 `LGActionCard`、任务进度卡 `LGTaskProgressCard`、`2:3` 海报骨架 `LGPosterCardContent`、仪表盘、活动圆环、轮播、时间轴、折叠面板、高密度数据网格（排序/Shift 多选/列宽拖拽/展开详情）、12 类响应式 SVG 图表
   - `settings/`：`LGAppearanceSettingsPanel`（14 套色系、19 角色高级调色与 tips、深浅色、液态玻璃开关、透明度/柔和度/动效调节与实时预览）
 - `src/gallery/`：7 大分区完整交互演示应用
-- `tests/core.test.ts`：Node 内置测试套件（`node --experimental-strip-types --test`）
+- `tests/core.test.ts`：Node 内置测试套件（12 项单测，`node --experimental-strip-types --test`）
 
 > 说明：`package.json` 的 `overrides` 将 `rollup` 固定为 `npm:@rollup/wasm-node@4.68.8`，以兼容不同平台与代理源环境下缺失原生二进制可选依赖的情况。
