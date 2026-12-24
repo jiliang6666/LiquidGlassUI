@@ -24,6 +24,7 @@ public struct LGPillButton: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.isEnabled) private var isEnabled
 
     public init(
@@ -90,18 +91,31 @@ public struct LGPillButton: View {
             .padding(insets)
             .frame(minHeight: effectiveHeight)
             .background {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+                let strokeStyle: AnyShapeStyle = (usesNeutralFill && usesGlass)
+                    ? AnyShapeStyle(
+                        LinearGradient(
+                            colors: [
+                                .white.opacity(isDark ? (hovered ? 0.34 : 0.24) : (hovered ? 0.90 : 0.76)),
+                                .white.opacity(isDark ? 0.08 : 0.24),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    : AnyShapeStyle(fg.opacity(hovered ? 0.30 : 0.14))
                 if let r = effectiveCornerRadius {
                     let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
                     shape
                         .fill(fill)
                         .overlay {
-                            shape.strokeBorder(fg.opacity(hovered ? 0.30 : 0.14), lineWidth: config.borderWidth(0.55))
+                            shape.strokeBorder(strokeStyle, lineWidth: config.borderWidth(0.55))
                         }
                 } else {
                     Capsule()
                         .fill(fill)
                         .overlay {
-                            Capsule().strokeBorder(fg.opacity(hovered ? 0.30 : 0.14), lineWidth: config.borderWidth(0.55))
+                            Capsule().strokeBorder(strokeStyle, lineWidth: config.borderWidth(0.55))
                         }
                 }
             }
@@ -129,6 +143,7 @@ public struct LGIconButton: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         systemImage: String,

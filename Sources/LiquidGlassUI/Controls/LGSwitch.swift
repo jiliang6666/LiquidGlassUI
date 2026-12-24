@@ -298,7 +298,7 @@ public struct LGSwitchTrack: View {
                         LinearGradient(
                             colors: isOn
                                 ? [.white.opacity(isDark ? 0.42 : 0.65), onColor.opacity(isDark ? 0.40 : 0.32)]
-                                : [.white.opacity(isDark ? 0.28 : 0.72), theme.border.opacity(isDark ? 0.28 : 0.55)],
+                                : [.white.opacity(isDark ? 0.28 : 0.72), .white.opacity(isDark ? 0.08 : 0.24)],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
@@ -531,7 +531,10 @@ public struct LGCheckboxTrack: View {
                     isOn
                         ? LinearGradient(colors: [.white.opacity(isDark ? 0.40 : 0.62), primary.opacity(0.42)], startPoint: .top, endPoint: .bottom)
                         : LinearGradient(
-                            colors: [borderColor ?? Color.primary.opacity(isDark ? 0.38 : 0.34), borderColor ?? Color.primary.opacity(0.22)],
+                            colors: [
+                                borderColor ?? .white.opacity(isDark ? 0.30 : 0.78),
+                                borderColor ?? (isDark ? .white.opacity(0.10) : .black.opacity(0.12)),
+                            ],
                             startPoint: .top,
                             endPoint: .bottom
                         ),

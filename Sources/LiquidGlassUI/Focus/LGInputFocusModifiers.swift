@@ -8,19 +8,38 @@ private struct LGFocusRingOverlay: ViewModifier {
     var tint: Color? = nil
 
     @Environment(\.lgThemeTokens) private var theme
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let ringColor = tint ?? theme.focusRing
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let shown = isFocused && enabled
         content
             .focusEffectDisabled()
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(ringColor, lineWidth: contrast == .increased ? max(lineWidth, 2.5) : lineWidth)
-                    .opacity(isFocused && enabled ? 1 : 0)
+                if usesGlass && contrast != .increased {
+                    let glowColor = tint ?? theme.accent
+                    ZStack {
+                        shape.fill(glowColor.opacity(scheme == .dark ? 0.10 : 0.06))
+                        shape.strokeBorder(
+                            glowColor.opacity(scheme == .dark ? 0.38 : 0.26),
+                            lineWidth: max(0.65, lineWidth * 0.65)
+                        )
+                    }
+                    .shadow(color: glowColor.opacity(scheme == .dark ? 0.28 : 0.16), radius: 5, x: 0, y: 0)
+                    .opacity(shown ? 1 : 0)
                     .allowsHitTesting(false)
+                } else {
+                    let ringColor = tint ?? theme.focusRing
+                    shape
+                        .strokeBorder(ringColor, lineWidth: contrast == .increased ? max(lineWidth, 2.5) : lineWidth)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
             }
             .animation(reduceMotion ? nil : LG.Motion.focusRing, value: isFocused)
     }
@@ -59,6 +78,8 @@ private struct LGBorderedInputModifier: ViewModifier {
     var externalFocus: FocusState<Bool>.Binding?
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hovering = false
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var enabled
@@ -69,6 +90,7 @@ private struct LGBorderedInputModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let effectiveRadius = config.scaledRadius(cornerRadius)
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
         content
             .textFieldStyle(.plain)
             .focused(externalFocus ?? $focused)
@@ -79,8 +101,10 @@ private struct LGBorderedInputModifier: ViewModifier {
             .overlay {
                 RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
                     .strokeBorder(
-                        hovering && enabled ? theme.selectionStroke : Color.clear,
-                        lineWidth: config.borderWidth(1)
+                        hovering && enabled
+                            ? (usesGlass ? theme.accent.opacity(scheme == .dark ? 0.36 : 0.24) : theme.selectionStroke)
+                            : Color.clear,
+                        lineWidth: config.borderWidth(usesGlass ? 0.65 : 1)
                     )
                     .allowsHitTesting(false)
             }

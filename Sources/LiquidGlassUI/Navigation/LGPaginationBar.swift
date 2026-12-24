@@ -133,10 +133,19 @@ public struct LGPaginationBar: View {
                         .background {
                             if explicitRadius != nil {
                                 RoundedRectangle(cornerRadius: jumperRadius, style: .continuous)
-                                    .fill(theme.windowBase.opacity(reduceTransparency ? 1 : (theme.isDark ? 0.24 : 0.42)))
+                                    .fill(
+                                        usesGlassChrome
+                                            ? (theme.isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.36))
+                                            : theme.windowBase.opacity(reduceTransparency ? 1 : (theme.isDark ? 0.24 : 0.42))
+                                    )
                                     .overlay {
                                         RoundedRectangle(cornerRadius: jumperRadius, style: .continuous)
-                                            .strokeBorder((resolvedTint ?? theme.border).opacity(resolvedTint == nil ? 0.35 : 0.50), lineWidth: config.borderWidth(0.6))
+                                            .strokeBorder(
+                                                resolvedTint != nil
+                                                    ? resolvedTint!.opacity(usesGlassChrome ? 0.36 : 0.50)
+                                                    : (usesGlassChrome ? Color.white.opacity(theme.isDark ? 0.18 : 0.58) : theme.border.opacity(0.35)),
+                                                lineWidth: config.borderWidth(0.6)
+                                            )
                                     }
                             } else {
                                 Color.clear.lgSubtleFill(radius: 6)
@@ -171,7 +180,9 @@ public struct LGPaginationBar: View {
         .background { backdrop }
         .overlay(alignment: .top) {
             if !floating {
-                Rectangle().fill(theme.border).frame(height: config.borderWidth(0.5))
+                Rectangle()
+                    .fill(usesGlassChrome ? Color.white.opacity(theme.isDark ? 0.12 : 0.42) : theme.border)
+                    .frame(height: config.borderWidth(0.5))
             }
         }
         .accessibilityIdentifier(identifier)

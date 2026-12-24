@@ -63,7 +63,6 @@ struct LGWindowBackdropGlass: NSViewRepresentable {
         view.blendingMode = .behindWindow
         view.state = .active
         view.isEmphasized = false
-        view.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
         return view
     }
 
@@ -71,7 +70,6 @@ struct LGWindowBackdropGlass: NSViewRepresentable {
         view.material = .hudWindow
         view.blendingMode = .behindWindow
         view.state = .active
-        view.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
     }
 
     static func dismantleNSView(_ view: LGWindowBackdropGlassView, coordinator: ()) {

@@ -502,7 +502,7 @@ export function LGFilterChip({
   onClick: () => void;
   icon?: string;
 }) {
-  const { colors, isDark } = useLGTheme();
+  const { colors, isDark, usesDynamicGlass } = useLGTheme();
   return (
     <button
       type="button"
@@ -512,11 +512,17 @@ export function LGFilterChip({
       style={{
         cursor: 'pointer',
         border: selected
-          ? `0.8px solid color-mix(in srgb, ${colors.accent} 52%, transparent)`
-          : '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)',
+          ? `0.7px solid color-mix(in srgb, ${colors.accent} ${usesDynamicGlass ? 36 : 52}%, ${usesDynamicGlass ? 'rgba(255,255,255,0.45)' : 'transparent'})`
+          : (usesDynamicGlass
+              ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.65)'}`
+              : '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)'),
         background: selected
           ? `color-mix(in srgb, ${colors.accent} ${isDark ? 26 : 15}%, transparent)`
-          : 'rgba(var(--lg-window-base-rgb), 0.45)',
+          : (usesDynamicGlass
+              ? (isDark
+                  ? 'linear-gradient(to bottom, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.05))'
+                  : 'linear-gradient(to bottom, rgba(255, 255, 255, 0.48), rgba(var(--lg-window-base-rgb), 0.24))')
+              : 'rgba(var(--lg-window-base-rgb), 0.45)'),
         color: selected ? colors.accent : 'var(--lg-fg-muted)',
       }}
     >

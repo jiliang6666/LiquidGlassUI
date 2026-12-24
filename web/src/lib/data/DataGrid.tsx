@@ -36,7 +36,7 @@ export function LGDataGrid<Row extends { id: string }>({
   pageSize?: number;
   renderDetail?: (row: Row) => React.ReactNode;
 }) {
-  const { colors } = useLGTheme();
+  const { colors, isDark, usesDynamicGlass } = useLGTheme();
   const [sort, setSort] = useState<LGSortState>({ columnID: null, direction: 'none' });
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -120,13 +120,31 @@ export function LGDataGrid<Row extends { id: string }>({
         style={{
           overflowX: 'auto',
           borderRadius: 14,
-          border: '0.6px solid color-mix(in srgb, var(--lg-border) 72%, transparent)',
-          background: 'rgba(var(--lg-window-base-rgb), 0.42)',
+          border: usesDynamicGlass
+            ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.64)'}`
+            : '0.6px solid color-mix(in srgb, var(--lg-border) 72%, transparent)',
+          background: usesDynamicGlass
+            ? (isDark
+                ? 'linear-gradient(to bottom, rgba(var(--lg-window-base-rgb), 0.42), rgba(var(--lg-window-base-rgb), 0.28))'
+                : 'linear-gradient(to bottom, rgba(255, 255, 255, 0.46), rgba(var(--lg-window-base-rgb), 0.28))')
+            : 'rgba(var(--lg-window-base-rgb), 0.84)',
+          boxShadow: usesDynamicGlass
+            ? `inset 0 0.75px 0 ${isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.80)'}`
+            : undefined,
         }}
       >
         <table className="lg-grid-table" style={{ tableLayout: 'fixed', minWidth: columns.reduce((s, c) => s + (colWidths[c.id] ?? 140), renderDetail ? 36 : 0) }}>
           <thead>
-            <tr style={{ background: 'color-mix(in srgb, var(--lg-selection-fill) 36%, var(--lg-window-base))', borderBottom: '0.7px solid color-mix(in srgb, var(--lg-border) 80%, transparent)' }}>
+            <tr
+              style={{
+                background: usesDynamicGlass
+                  ? (isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.30)')
+                  : 'color-mix(in srgb, var(--lg-selection-fill) 36%, var(--lg-window-base))',
+                borderBottom: usesDynamicGlass
+                  ? `0.5px solid ${isDark ? 'rgba(255, 255, 255, 0.10)' : 'color-mix(in srgb, var(--lg-fg) 8%, transparent)'}`
+                  : '0.7px solid color-mix(in srgb, var(--lg-border) 80%, transparent)',
+              }}
+            >
               {renderDetail && <th style={{ width: 36 }} />}
               {columns.map((col) => {
                 const isSorted = sort.columnID === col.id && sort.direction !== 'none';

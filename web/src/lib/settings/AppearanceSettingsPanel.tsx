@@ -188,14 +188,20 @@ export function LGAppearanceSettingsPanel() {
                       className="lg-focusable"
                       style={{
                         border: selected
-                          ? `1.5px solid ${map.accent}`
-                          : '0.65px solid color-mix(in srgb, var(--lg-border) 72%, transparent)',
+                          ? (usesDynamicGlass
+                              ? `1px solid color-mix(in srgb, ${map.accent} 52%, rgba(255,255,255,0.55))`
+                              : `1.5px solid ${map.accent}`)
+                          : (usesDynamicGlass
+                              ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.64)'}`
+                              : '0.65px solid color-mix(in srgb, var(--lg-border) 72%, transparent)'),
                         borderRadius: 14,
                         padding: 10,
                         textAlign: 'left',
                         cursor: 'pointer',
                         background: `linear-gradient(135deg, color-mix(in srgb, ${map.windowBase} 82%, transparent), color-mix(in srgb, ${map.cardTint} 82%, transparent))`,
-                        boxShadow: selected ? `0 6px 18px color-mix(in srgb, ${map.accent} 24%, transparent)` : '0 2px 6px rgba(0,0,0,0.06)',
+                        boxShadow: selected
+                          ? `0 0 0 2px color-mix(in srgb, ${map.accent} 18%, transparent), 0 6px 18px color-mix(in srgb, ${map.accent} 22%, transparent)`
+                          : '0 2px 6px rgba(0,0,0,0.06)',
                         transition: 'transform 140ms ease, box-shadow 140ms ease',
                       }}
                     >

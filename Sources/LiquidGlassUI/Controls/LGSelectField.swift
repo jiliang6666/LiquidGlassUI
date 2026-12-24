@@ -31,6 +31,7 @@ public struct LGSelectField<Value: Hashable & Sendable>: View {
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.lgFocusVisible) private var focusVisible
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOpen = false
     @State private var hovered = false
@@ -110,7 +111,7 @@ public struct LGSelectField<Value: Hashable & Sendable>: View {
         .focused($focused)
         .focusEffectDisabled()
         .lgControlSurface(
-            active: (focused || isOpen) && isEnabled,
+            active: ((focused && focusVisible) || isOpen) && isEnabled,
             cornerRadius: LG.Radius.sm,
             cornerRadiusOverride: cornerRadius,
             tint: surfaceTint

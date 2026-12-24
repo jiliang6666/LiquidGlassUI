@@ -62,6 +62,7 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.lgFocusVisible) private var focusVisible
     @Environment(\.isEnabled) private var isEnabled
 
     public init(
@@ -105,7 +106,8 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
             : LGConcentric.radius(outer: outerRadius, padding: padding)
         let outerShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
 
-        HStack(spacing: 0) {
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        return HStack(spacing: 0) {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                 let isSelected = option.value == selection
                 let disabled = option.isDisabled || !isEnabled
@@ -155,7 +157,7 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
 
                 if showDivider {
                     Rectangle()
-                        .fill(theme.border.opacity(0.6))
+                        .fill(usesGlass ? Color.white.opacity(scheme == .dark ? 0.14 : 0.38) : theme.border.opacity(0.6))
                         .frame(width: 0.5, height: itemHeight * 0.52)
                         .allowsHitTesting(false)
                 }
@@ -163,15 +165,27 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
         }
         .padding(padding)
         .background(
-            Color.primary.opacity(scheme == .dark ? 0.11 : 0.06),
+            usesGlass
+                ? (scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.24))
+                : Color.primary.opacity(scheme == .dark ? 0.11 : 0.06),
             in: outerShape
         )
         .overlay {
             outerShape
-                .strokeBorder(theme.border.opacity(scheme == .dark ? 0.55 : 0.45), lineWidth: config.borderWidth(0.55))
+                .strokeBorder(
+                    usesGlass
+                        ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.55))
+                        : theme.border.opacity(scheme == .dark ? 0.55 : 0.45),
+                    lineWidth: config.borderWidth(0.55)
+                )
                 .allowsHitTesting(false)
         }
-        .lgInputFocusRing(cornerRadius: outerRadius, lineWidth: config.borderWidth(1.1), isFocused: isFocused && isEnabled)
+        .lgInputFocusRing(
+            cornerRadius: outerRadius,
+            lineWidth: config.borderWidth(1.0),
+            isFocused: isFocused && focusVisible && isEnabled,
+            tint: tint ?? overrides.tint
+        )
         .focusable(isEnabled)
         .focused($isFocused)
         .focusEffectDisabled()
@@ -189,16 +203,28 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
     private func thumbBackground(radius: CGFloat) -> some View {
         let thumbShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let hasCustomTint = tint != nil || overrides.tint != nil
-        if overrides.glassElevation == true && theme.usesDynamicGlass(reduceTransparency: reduceTransparency) {
+        if theme.usesDynamicGlass(reduceTransparency: reduceTransparency) {
             thumbShape
-                .fill(hasCustomTint ? resolvedTint.opacity(scheme == .dark ? 0.24 : 0.15) : (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.86)))
+                .fill(
+                    hasCustomTint
+                        ? AnyShapeStyle(resolvedTint.opacity(scheme == .dark ? 0.24 : 0.15))
+                        : AnyShapeStyle(
+                            LinearGradient(
+                                colors: scheme == .dark
+                                    ? [Color.white.opacity(0.18), Color.white.opacity(0.10)]
+                                    : [Color.white.opacity(0.88), Color.white.opacity(0.66)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                )
                 .overlay {
                     thumbShape.strokeBorder(
-                        hasCustomTint ? resolvedTint.opacity(0.38) : Color.white.opacity(scheme == .dark ? 0.22 : 0.72),
+                        hasCustomTint ? resolvedTint.opacity(0.36) : Color.white.opacity(scheme == .dark ? 0.22 : 0.80),
                         lineWidth: config.borderWidth(0.65)
                     )
                 }
-                .shadow(color: .black.opacity((scheme == .dark ? 0.24 : 0.08) * config.shadowIntensity), radius: 3, y: 1)
+                .shadow(color: .black.opacity((scheme == .dark ? 0.24 : 0.08) * config.shadowIntensity), radius: 3.5, y: 1)
         } else {
             thumbShape
                 .fill(hasCustomTint ? resolvedTint.opacity(scheme == .dark ? 0.22 : 0.13) : (scheme == .dark ? Color.white.opacity(0.14) : theme.windowBase))
@@ -241,6 +267,7 @@ public struct LGToggleButton: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.isEnabled) private var isEnabled
 
     public init(
@@ -297,16 +324,31 @@ public struct LGToggleButton: View {
             .foregroundStyle(isOn ? resolvedTint : (hovered ? Color.primary : Color.secondary))
             .padding(.horizontal, iconOnly ? 0 : config.scaledSpace(10))
             .frame(minWidth: height, minHeight: height)
-            .background(
-                isOn
-                    ? resolvedTint.opacity(scheme == .dark ? 0.24 : 0.14)
-                    : (hovered ? Color.primary.opacity(scheme == .dark ? 0.09 : 0.05) : Color.primary.opacity(scheme == .dark ? 0.05 : 0.03)),
-                in: shape
-            )
+            .background {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+                if isOn {
+                    shape.fill(resolvedTint.opacity(scheme == .dark ? 0.24 : 0.14))
+                } else if usesGlass {
+                    shape.fill(
+                        LinearGradient(
+                            colors: scheme == .dark
+                                ? [Color.white.opacity(hovered ? 0.14 : 0.09), Color.white.opacity(hovered ? 0.08 : 0.04)]
+                                : [Color.white.opacity(hovered ? 0.62 : 0.44), theme.windowBase.opacity(hovered ? 0.34 : 0.22)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                } else {
+                    shape.fill(hovered ? Color.primary.opacity(scheme == .dark ? 0.09 : 0.05) : Color.primary.opacity(scheme == .dark ? 0.05 : 0.03))
+                }
+            }
             .overlay {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
                 shape.strokeBorder(
-                    isOn ? resolvedTint.opacity(0.42) : theme.border.opacity(0.65),
-                    lineWidth: config.borderWidth(0.7)
+                    isOn
+                        ? resolvedTint.opacity(usesGlass ? 0.36 : 0.42)
+                        : (usesGlass ? Color.white.opacity(scheme == .dark ? 0.18 : 0.62) : theme.border.opacity(0.65)),
+                    lineWidth: config.borderWidth(usesGlass ? 0.65 : 0.7)
                 )
             }
             .contentShape(shape)
@@ -371,6 +413,7 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.isEnabled) private var isEnabled
 
     /// Multi-select toggle group (e.g. Bold / Italic / Underline).
@@ -465,7 +508,8 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
         let outerRadius = overrides.resolvedCornerRadius(fallback: config.scaledRadius(LG.Radius.sm + 2))
         let innerRadius = LGConcentric.radius(outer: outerRadius, padding: 3)
 
-        Group {
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        return Group {
             switch layoutStyle {
             case .attached:
                 let outerShape = RoundedRectangle(cornerRadius: outerRadius, style: .continuous)
@@ -475,21 +519,31 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
                         if index < options.count - 1 {
                             if orientation == .horizontal {
                                 Rectangle()
-                                    .fill(theme.border.opacity(0.45))
+                                    .fill(usesGlass ? Color.white.opacity(scheme == .dark ? 0.14 : 0.38) : theme.border.opacity(0.45))
                                     .frame(width: 0.5, height: itemHeight * 0.52)
                             } else {
                                 Rectangle()
-                                    .fill(theme.border.opacity(0.45))
+                                    .fill(usesGlass ? Color.white.opacity(scheme == .dark ? 0.14 : 0.38) : theme.border.opacity(0.45))
                                     .frame(height: 0.5)
                             }
                         }
                     }
                 }
                 .padding(3)
-                .background(Color.primary.opacity(scheme == .dark ? 0.10 : 0.05), in: outerShape)
+                .background(
+                    usesGlass
+                        ? (scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.24))
+                        : Color.primary.opacity(scheme == .dark ? 0.10 : 0.05),
+                    in: outerShape
+                )
                 .overlay {
-                    outerShape.strokeBorder(theme.border.opacity(0.6), lineWidth: config.borderWidth(0.6))
-                        .allowsHitTesting(false)
+                    outerShape.strokeBorder(
+                        usesGlass
+                            ? (scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.55))
+                            : theme.border.opacity(0.6),
+                        lineWidth: config.borderWidth(0.6)
+                    )
+                    .allowsHitTesting(false)
                 }
             case .separated:
                 groupContainer(spacing: config.scaledSpace(LG.Space.xs)) {
@@ -567,15 +621,30 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
             optionLabel(option, selected: selected, hovered: hovered, disabled: disabled)
                 .padding(.horizontal, iconOnly ? 0 : config.scaledSpace(10))
                 .frame(minWidth: height, minHeight: height)
-                .background(
-                    selected
-                        ? resolvedTint.opacity(scheme == .dark ? 0.24 : 0.14)
-                        : (hovered && !disabled ? theme.selectionFill : theme.windowBase.opacity(scheme == .dark ? 0.45 : 0.65)),
-                    in: shape
-                )
+                .background {
+                    let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+                    if selected {
+                        shape.fill(resolvedTint.opacity(scheme == .dark ? 0.24 : 0.14))
+                    } else if usesGlass {
+                        shape.fill(
+                            LinearGradient(
+                                colors: scheme == .dark
+                                    ? [Color.white.opacity(hovered && !disabled ? 0.14 : 0.09), Color.white.opacity(hovered && !disabled ? 0.08 : 0.04)]
+                                    : [Color.white.opacity(hovered && !disabled ? 0.62 : 0.44), theme.windowBase.opacity(hovered && !disabled ? 0.34 : 0.22)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    } else {
+                        shape.fill(hovered && !disabled ? theme.selectionFill : theme.windowBase.opacity(scheme == .dark ? 0.45 : 0.65))
+                    }
+                }
                 .overlay {
+                    let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
                     shape.strokeBorder(
-                        selected ? resolvedTint.opacity(0.42) : theme.border.opacity(0.7),
+                        selected
+                            ? resolvedTint.opacity(usesGlass ? 0.36 : 0.42)
+                            : (usesGlass ? Color.white.opacity(scheme == .dark ? 0.18 : 0.62) : theme.border.opacity(0.7)),
                         lineWidth: config.borderWidth(0.6)
                     )
                 }
@@ -1456,6 +1525,7 @@ public struct LGTimeInput: View {
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.lgFocusVisible) private var focusVisible
     @Environment(\.isEnabled) private var isEnabled
 
     public init(
@@ -1539,12 +1609,12 @@ public struct LGTimeInput: View {
         }
         .padding(.horizontal, config.scaledSpace(9))
         .frame(minHeight: minHeight)
-        .lgControlSurface(active: (isFocused || isPopoverOpen) && isEnabled, cornerRadius: radius)
+        .lgControlSurface(active: ((isFocused && (focusVisible || activeSegment != nil)) || isPopoverOpen) && isEnabled, cornerRadius: radius)
         .focusable(isEnabled)
         .focused($isFocused)
         .focusEffectDisabled()
         .onChange(of: isFocused) { _, focused in
-            if focused && activeSegment == nil {
+            if focused && focusVisible && activeSegment == nil {
                 activeSegment = .hour
             } else if !focused {
                 activeSegment = nil

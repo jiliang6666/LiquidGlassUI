@@ -693,8 +693,16 @@
 }
 
 .lg-focus-ring:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--lg-accent) 34%, transparent),
+    0 0 10px color-mix(in srgb, var(--lg-accent) 22%, transparent);
+}
+
+[data-lg-glass="false"] .lg-focus-ring:focus-visible {
   outline: 1.5px solid var(--lg-focus-ring);
   outline-offset: 0;
+  box-shadow: none;
 }
 
 @media (prefers-reduced-transparency: reduce) {

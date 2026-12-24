@@ -102,9 +102,9 @@ public struct LGSegmentedTabs: View {
                 } else if usesGlassChrome {
                     tabsRow
                         .padding(3)
-                        .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.06), in: shell)
+                        .background(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.24), in: shell)
                         .overlay {
-                            shell.strokeBorder(theme.border.opacity(0.65), lineWidth: config.borderWidth(0.5))
+                            shell.strokeBorder(Color.white.opacity(scheme == .dark ? 0.16 : 0.52), lineWidth: config.borderWidth(0.55))
                         }
                 } else {
                     tabsRow
@@ -121,9 +121,9 @@ public struct LGSegmentedTabs: View {
             } else if usesGlassChrome {
                 tabsRow
                     .padding(3)
-                    .background(Color.primary.opacity(scheme == .dark ? 0.14 : 0.06), in: Capsule())
+                    .background(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.24), in: Capsule())
                     .overlay {
-                        Capsule().strokeBorder(theme.border.opacity(0.65), lineWidth: config.borderWidth(0.5))
+                        Capsule().strokeBorder(Color.white.opacity(scheme == .dark ? 0.16 : 0.52), lineWidth: config.borderWidth(0.55))
                     }
             } else {
                 let fallbackRadius = config.scaledRadius(LG.Radius.md)

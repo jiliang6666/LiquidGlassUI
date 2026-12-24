@@ -31,12 +31,28 @@ private struct LGSubtleFillModifier: ViewModifier {
                             )
                     )
                     .overlay {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [.white.opacity(scheme == .dark ? 0.07 : 0.28), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                        .allowsHitTesting(false)
+                    }
+                    .overlay {
                         shape.strokeBorder(
                             scheme == .dark
-                                ? AnyShapeStyle(Color.white.opacity(0.16))
+                                ? AnyShapeStyle(
+                                    LinearGradient(
+                                        colors: [.white.opacity(0.18), .white.opacity(0.06)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
                                 : AnyShapeStyle(
                                     LinearGradient(
-                                        colors: [.white.opacity(0.60), .black.opacity(0.10)],
+                                        colors: [.white.opacity(0.68), .white.opacity(0.22), .black.opacity(0.05)],
                                         startPoint: .top,
                                         endPoint: .bottom
                                     )

@@ -80,12 +80,35 @@ private struct LGTableBackgroundModifier: ViewModifier {
     func body(content: Content) -> some View {
         let effectiveRadius = overrides.resolvedCornerRadius(explicit: cornerRadius, base: LG.Radius.lg, config: config)
         let explicitTint = tint ?? overrides.tint
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
         let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
         content
-            .background(
-                reduceTransparency ? theme.windowBase : theme.windowBase.opacity(theme.usesDynamicGlass(reduceTransparency: reduceTransparency) ? 0.34 : 0.82),
-                in: shape
-            )
+            .background {
+                if usesGlass {
+                    shape
+                        .fill(
+                            LinearGradient(
+                                colors: theme.isDark
+                                    ? [theme.windowBase.opacity(0.42), theme.windowBase.opacity(0.28)]
+                                    : [Color.white.opacity(0.44), theme.windowBase.opacity(0.28)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay {
+                            shape.fill(
+                                LinearGradient(
+                                    colors: [.white.opacity(theme.isDark ? 0.08 : 0.36), .clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+                            .allowsHitTesting(false)
+                        }
+                } else {
+                    shape.fill(reduceTransparency ? theme.windowBase : theme.windowBase.opacity(0.82))
+                }
+            }
             .background {
                 if let explicitTint {
                     shape.fill(explicitTint.opacity(theme.isDark ? 0.08 : 0.05))
@@ -93,7 +116,20 @@ private struct LGTableBackgroundModifier: ViewModifier {
             }
             .overlay {
                 shape
-                    .strokeBorder(theme.border.opacity(0.72), lineWidth: config.borderWidth(0.5))
+                    .strokeBorder(
+                        usesGlass
+                            ? AnyShapeStyle(
+                                LinearGradient(
+                                    colors: theme.isDark
+                                        ? [.white.opacity(0.24), .white.opacity(0.06)]
+                                        : [.white.opacity(0.84), .white.opacity(0.28), .black.opacity(0.05)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            : AnyShapeStyle(theme.border.opacity(0.72)),
+                        lineWidth: config.borderWidth(usesGlass ? 0.65 : 0.5)
+                    )
                     .allowsHitTesting(false)
             }
             .clipShape(shape)

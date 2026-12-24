@@ -13,6 +13,7 @@ public struct LGInteractionFeedback: ViewModifier {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     public init(
@@ -67,8 +68,14 @@ public struct LGInteractionFeedback: ViewModifier {
     @ViewBuilder
     private var hoverBorder: some View {
         if role.hoverLineWidth > 0 && !parentHandlesFeedback && !(role == .card && liftsOnHover) {
+            let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
             shape
-                .strokeBorder(theme.selectionStroke, lineWidth: role.hoverLineWidth)
+                .strokeBorder(
+                    usesGlass && contrast != .increased
+                        ? theme.accent.opacity(theme.isDark ? 0.34 : 0.22)
+                        : theme.selectionStroke,
+                    lineWidth: usesGlass && contrast != .increased ? max(0.65, role.hoverLineWidth * 0.7) : role.hoverLineWidth
+                )
                 .opacity(state.isHovered ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -87,9 +94,14 @@ public struct LGInteractionFeedback: ViewModifier {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             case .feature:
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+                let featureColor = usesGlass && contrast != .increased ? theme.accent : theme.focusRing
                 ZStack {
-                    shape.fill(theme.focusRing.opacity(0.16))
-                    shape.strokeBorder(theme.focusRing.opacity(contrast == .increased ? 1 : 0.55), lineWidth: contrast == .increased ? max(lineWidth, 2.5) : lineWidth)
+                    shape.fill(featureColor.opacity(usesGlass ? 0.12 : 0.16))
+                    shape.strokeBorder(
+                        featureColor.opacity(contrast == .increased ? 1 : (usesGlass ? 0.28 : 0.55)),
+                        lineWidth: contrast == .increased ? max(lineWidth, 2.5) : (usesGlass ? max(0.65, lineWidth * 0.7) : lineWidth)
+                    )
                 }
                 .opacity(shown ? 1 : 0)
                 .allowsHitTesting(false)

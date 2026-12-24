@@ -142,12 +142,24 @@ public struct LGStepper: View {
                 }
             }
             .overlay {
+                if usesGlass {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [.white.opacity(isDark ? 0.12 : 0.42), .clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
+            .overlay {
                 shape
                     .strokeBorder(
                         usesGlass
                             ? (isDark
                                 ? LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom)
-                                : LinearGradient(colors: [.white.opacity(0.86), .black.opacity(0.07)], startPoint: .top, endPoint: .bottom))
+                                : LinearGradient(colors: [.white.opacity(0.86), .white.opacity(0.26), .black.opacity(0.05)], startPoint: .top, endPoint: .bottom))
                             : LinearGradient(colors: [theme.border.opacity(0.65), theme.border.opacity(0.45)], startPoint: .top, endPoint: .bottom),
                         lineWidth: config.borderWidth(0.6)
                     )

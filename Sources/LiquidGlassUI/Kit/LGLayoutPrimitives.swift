@@ -430,8 +430,14 @@ public struct LGAppShell<Sidebar: View, Content: View, Inspector: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: embedded ? radius : 0, style: .continuous))
         .overlay {
             if embedded {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: false)
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(theme.border.opacity(0.65), lineWidth: config.borderWidth(0.7))
+                    .strokeBorder(
+                        usesGlass
+                            ? Color.white.opacity(theme.isDark ? 0.16 : 0.58)
+                            : theme.border.opacity(0.65),
+                        lineWidth: config.borderWidth(0.7)
+                    )
                     .allowsHitTesting(false)
             }
         }

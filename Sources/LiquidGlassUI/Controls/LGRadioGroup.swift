@@ -16,6 +16,7 @@ public struct LGRadioGroup<Value: Hashable & Sendable>: View {
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         options: [LGSelectOption<Value>],
@@ -79,10 +80,18 @@ public struct LGRadioGroup<Value: Hashable & Sendable>: View {
             ) { _ in
                 HStack(spacing: config.scaledSpace(LG.Space.sm)) {
                     ZStack {
+                        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+                        if usesGlass && !isSelected {
+                            Circle()
+                                .fill(Color.white.opacity(theme.isDark ? 0.08 : 0.44))
+                                .frame(width: outerSize, height: outerSize)
+                        }
                         Circle()
                             .strokeBorder(
-                                isSelected ? effectiveTint : theme.border,
-                                lineWidth: config.borderWidth(isSelected ? 1.6 : 1.2)
+                                isSelected
+                                    ? effectiveTint
+                                    : (usesGlass ? Color.white.opacity(theme.isDark ? 0.28 : 0.72) : theme.border),
+                                lineWidth: config.borderWidth(isSelected ? 1.6 : (usesGlass ? 0.85 : 1.2))
                             )
                             .frame(width: outerSize, height: outerSize)
                         if isSelected {

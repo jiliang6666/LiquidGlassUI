@@ -355,11 +355,17 @@ public struct LGRefreshHeader: View {
         .padding(.vertical, LG.Space.xs)
         .frame(maxWidth: .infinity)
         .background {
-            Capsule()
-                .fill(theme.windowBase.opacity(theme.isDark ? 0.42 : 0.62))
-                .overlay {
-                    Capsule().strokeBorder(theme.border.opacity(0.45), lineWidth: 0.5)
-                }
+            if theme.usesDynamicGlass(reduceTransparency: false) {
+                Capsule()
+                    .fill(Color.clear)
+                    .lgFloatingGlass(in: Capsule(), tone: .chrome)
+            } else {
+                Capsule()
+                    .fill(theme.windowBase.opacity(theme.isDark ? 0.42 : 0.62))
+                    .overlay {
+                        Capsule().strokeBorder(theme.border.opacity(0.45), lineWidth: 0.5)
+                    }
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
     }

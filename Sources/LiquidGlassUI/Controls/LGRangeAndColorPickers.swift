@@ -26,6 +26,7 @@ public struct LGRangeSlider: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     enum Thumb {
         case lower, upper
@@ -198,15 +199,40 @@ public struct LGRangeSlider: View {
                         .padding(.vertical, 3)
                         .fixedSize()
                         .background {
-                            Capsule()
-                                .fill(theme.windowBase.opacity(isDark ? 0.82 : 0.94))
-                                .overlay { Capsule().strokeBorder(theme.border.opacity(0.7), lineWidth: config.borderWidth(0.5)) }
-                                .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 6, y: 2)
+                            rangeBubbleBackground(isDark: isDark)
                         }
                         .offset(y: bubbleOffset)
                         .allowsHitTesting(false)
                 }
             }
+    }
+
+    @ViewBuilder
+    private func rangeBubbleBackground(isDark: Bool) -> some View {
+        if theme.usesDynamicGlass(reduceTransparency: reduceTransparency) {
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [theme.windowBase.opacity(0.74), theme.windowBase.opacity(0.60)]
+                            : [Color.white.opacity(0.76), theme.windowBase.opacity(0.62)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay {
+                    Capsule().strokeBorder(
+                        .white.opacity(isDark ? 0.22 : 0.78),
+                        lineWidth: config.borderWidth(0.6)
+                    )
+                }
+                .shadow(color: .black.opacity(isDark ? 0.32 : 0.10), radius: 6, y: 2)
+        } else {
+            Capsule()
+                .fill(theme.windowBase.opacity(isDark ? 0.82 : 0.94))
+                .overlay { Capsule().strokeBorder(theme.border.opacity(0.7), lineWidth: config.borderWidth(0.5)) }
+                .shadow(color: .black.opacity(isDark ? 0.35 : 0.12), radius: 6, y: 2)
+        }
     }
 }
 

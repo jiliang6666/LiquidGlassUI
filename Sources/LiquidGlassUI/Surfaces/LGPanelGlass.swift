@@ -21,17 +21,35 @@ private struct LGPanelGlassModifier: ViewModifier {
             let isDark = scheme == .dark
             content.background {
                 shape
-                    .fill(isDark ? Color.white.opacity(0.045) : Color.white.opacity(0.14))
+                    .fill(
+                        LinearGradient(
+                            colors: isDark
+                                ? [Color.white.opacity(0.08), Color.white.opacity(0.03)]
+                                : [Color.white.opacity(0.28), Color.white.opacity(0.10)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                     .overlay {
                         if let tint {
                             shape.fill(tint.opacity(isDark ? 0.14 : 0.09))
                         }
                     }
                     .overlay {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [.white.opacity(isDark ? 0.08 : 0.30), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                        .allowsHitTesting(false)
+                    }
+                    .overlay {
                         shape.strokeBorder(
                             isDark
-                                ? LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
-                                : LinearGradient(colors: [.white.opacity(0.55), .black.opacity(0.08)], startPoint: .top, endPoint: .bottom),
+                                ? LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
+                                : LinearGradient(colors: [.white.opacity(0.68), .white.opacity(0.22), .black.opacity(0.04)], startPoint: .top, endPoint: .bottom),
                             lineWidth: config.borderWidth(0.65)
                         )
                         .allowsHitTesting(false)

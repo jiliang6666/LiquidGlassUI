@@ -39,9 +39,11 @@ private struct LGControlSurfaceModifier: ViewModifier {
                 shape
                     .strokeBorder(
                         hovered && enabled
-                            ? (resolvedAccent?.opacity(0.60) ?? theme.selectionStroke)
-                            : (usesGlass ? (scheme == .dark ? Color.white.opacity(0.20) : Color.white.opacity(0.62)) : theme.border),
-                        lineWidth: config.borderWidth(0.75)
+                            ? (usesGlass
+                                ? (resolvedAccent ?? theme.accent).opacity(scheme == .dark ? 0.36 : 0.24)
+                                : (resolvedAccent?.opacity(0.60) ?? theme.selectionStroke))
+                            : (usesGlass ? (scheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.58)) : theme.border),
+                        lineWidth: config.borderWidth(usesGlass ? 0.65 : 0.75)
                     )
                     .allowsHitTesting(false)
             }

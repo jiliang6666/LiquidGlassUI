@@ -88,6 +88,7 @@ public struct LGFilterChip: View {
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         title: String,
@@ -135,8 +136,23 @@ public struct LGFilterChip: View {
                 action()
             }
         ) { _ in
-            let fill = selected ? resolvedTint.opacity(theme.isDark ? 0.24 : 0.14) : theme.windowBase.opacity(theme.isDark ? 0.48 : 0.58)
-            let stroke = selected ? resolvedTint.opacity(0.36) : theme.border.opacity(0.75)
+            let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+            let fill: AnyShapeStyle = selected
+                ? AnyShapeStyle(resolvedTint.opacity(theme.isDark ? 0.24 : 0.14))
+                : (usesGlass
+                    ? AnyShapeStyle(
+                        LinearGradient(
+                            colors: theme.isDark
+                                ? [Color.white.opacity(0.10), Color.white.opacity(0.05)]
+                                : [Color.white.opacity(0.48), theme.windowBase.opacity(0.24)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    : AnyShapeStyle(theme.windowBase.opacity(theme.isDark ? 0.48 : 0.58)))
+            let stroke: Color = selected
+                ? resolvedTint.opacity(usesGlass ? 0.34 : 0.36)
+                : (usesGlass ? Color.white.opacity(theme.isDark ? 0.20 : 0.65) : theme.border.opacity(0.75))
             let base = HStack(spacing: 5) {
                 if let systemImage {
                     Image(systemName: systemImage)

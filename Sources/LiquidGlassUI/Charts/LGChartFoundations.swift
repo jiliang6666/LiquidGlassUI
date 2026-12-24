@@ -2349,6 +2349,7 @@ struct LGChartKeyboardNavModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .focusable()
+            .focusEffectDisabled()
             .onKeyPress(keys: [.leftArrow, .rightArrow, .home, .end, .upArrow, .downArrow, .escape]) { press in
                 guard itemCount > 0 else { return .ignored }
                 switch press.key {

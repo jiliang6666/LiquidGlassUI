@@ -129,11 +129,31 @@ public struct LGTabs: View {
         }
         .background {
             if style == .card {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: false)
                 RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                    .fill(selected ? theme.windowBase.opacity(theme.isDark ? 0.56 : 0.78) : Color.primary.opacity(0.03))
+                    .fill(
+                        selected
+                            ? (usesGlass
+                                ? AnyShapeStyle(
+                                    LinearGradient(
+                                        colors: theme.isDark
+                                            ? [Color.white.opacity(0.16), Color.white.opacity(0.08)]
+                                            : [Color.white.opacity(0.76), theme.windowBase.opacity(0.46)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                : AnyShapeStyle(theme.windowBase.opacity(theme.isDark ? 0.56 : 0.78)))
+                            : AnyShapeStyle(usesGlass ? Color.white.opacity(theme.isDark ? 0.04 : 0.18) : Color.primary.opacity(0.03))
+                    )
                     .overlay {
                         RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
-                            .strokeBorder(selected ? resolvedTint.opacity(0.45) : theme.border.opacity(0.4), lineWidth: config.borderWidth(0.65))
+                            .strokeBorder(
+                                selected
+                                    ? resolvedTint.opacity(usesGlass ? 0.34 : 0.45)
+                                    : (usesGlass ? Color.white.opacity(theme.isDark ? 0.14 : 0.52) : theme.border.opacity(0.4)),
+                                lineWidth: config.borderWidth(0.65)
+                            )
                     }
             }
         }

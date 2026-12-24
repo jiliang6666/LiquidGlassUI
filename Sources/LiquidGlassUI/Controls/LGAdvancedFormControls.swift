@@ -392,13 +392,20 @@ public struct LGUploadDropzone: View {
             .padding(.vertical, LG.Space.xl)
             .frame(maxWidth: .infinity, minHeight: resolvedMinHeight)
             .background {
+                let usesGlass = theme.usesDynamicGlass(reduceTransparency: false)
                 dropShape
-                    .fill(isTargeted ? resolvedTint.opacity(0.08) : Color.primary.opacity(0.02))
+                    .fill(
+                        isTargeted
+                            ? resolvedTint.opacity(0.10)
+                            : (usesGlass ? Color.white.opacity(theme.isDark ? 0.05 : 0.22) : Color.primary.opacity(0.02))
+                    )
                     .overlay {
                         dropShape
                             .strokeBorder(
-                                isTargeted ? resolvedTint : theme.border.opacity(0.75),
-                                style: StrokeStyle(lineWidth: config.borderWidth(isTargeted ? 1.5 : 1.0), dash: [6, 4])
+                                isTargeted
+                                    ? resolvedTint.opacity(usesGlass ? 0.65 : 1)
+                                    : (usesGlass ? Color.white.opacity(theme.isDark ? 0.24 : 0.58) : theme.border.opacity(0.75)),
+                                style: StrokeStyle(lineWidth: config.borderWidth(isTargeted ? 1.4 : 1.0), dash: [6, 4])
                             )
                     }
             }

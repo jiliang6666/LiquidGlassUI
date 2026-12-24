@@ -84,7 +84,7 @@ export function LGCheckbox({
   tint?: string;
   disabled?: boolean;
 }) {
-  const { colors, config } = useLGTheme();
+  const { colors, config, isDark, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const dim = size === 'small' ? 16 : size === 'large' ? 21 : 18;
@@ -115,8 +115,21 @@ export function LGCheckbox({
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
-          border: checked ? 'none' : '1px solid color-mix(in srgb, var(--lg-fg) 24%, transparent)',
-          background: checked ? resolvedTint : 'rgba(var(--lg-window-base-rgb), 0.55)',
+          border: checked
+            ? 'none'
+            : (usesDynamicGlass
+                ? `0.8px solid ${isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.78)'}`
+                : '1px solid color-mix(in srgb, var(--lg-fg) 24%, transparent)'),
+          background: checked
+            ? (usesDynamicGlass
+                ? `linear-gradient(to bottom, color-mix(in srgb, ${resolvedTint} 88%, #ffffff), ${resolvedTint})`
+                : resolvedTint)
+            : (usesDynamicGlass
+                ? (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.46)')
+                : 'rgba(var(--lg-window-base-rgb), 0.55)'),
+          boxShadow: checked && usesDynamicGlass
+            ? `inset 0 0.75px 0 rgba(255, 255, 255, 0.42), 0 1.5px 6px color-mix(in srgb, ${resolvedTint} 30%, transparent)`
+            : (usesDynamicGlass ? `inset 0 0.5px 0 ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.80)'}` : undefined),
           color: '#FFFFFF',
           transition: 'all 140ms var(--lg-spring-ease)',
           cursor: disabled ? 'not-allowed' : 'pointer',
@@ -175,7 +188,7 @@ export function LGRadioGroup<T extends string>({
   direction?: 'row' | 'column';
   tint?: string;
 }) {
-  const { colors, config } = useLGTheme();
+  const { colors, config, isDark, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   return (
@@ -209,10 +222,17 @@ export function LGRadioGroup<T extends string>({
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: 'rgba(var(--lg-window-base-rgb), 0.55)',
+                background: usesDynamicGlass
+                  ? (isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.46)')
+                  : 'rgba(var(--lg-window-base-rgb), 0.55)',
                 border: selected
-                  ? `1.5px solid ${resolvedTint}`
-                  : '1px solid color-mix(in srgb, var(--lg-fg) 24%, transparent)',
+                  ? `1.4px solid ${usesDynamicGlass ? `color-mix(in srgb, ${resolvedTint} 80%, rgba(255, 255, 255, 0.4))` : resolvedTint}`
+                  : (usesDynamicGlass
+                      ? `0.85px solid ${isDark ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.78)'}`
+                      : '1px solid color-mix(in srgb, var(--lg-fg) 24%, transparent)'),
+                boxShadow: selected && usesDynamicGlass
+                  ? `0 0 8px color-mix(in srgb, ${resolvedTint} 26%, transparent)`
+                  : (usesDynamicGlass ? `inset 0 0.5px 0 ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.80)'}` : undefined),
                 cursor: 'pointer',
               }}
             >
@@ -284,8 +304,12 @@ export function LGSegmentedControl<T extends string>({
       }}
       style={{
         borderRadius: shellRadius,
-        background: !usesDynamicGlass || !chrome ? 'color-mix(in srgb, var(--lg-selection-fill) 62%, transparent)' : undefined,
-        border: !usesDynamicGlass || !chrome ? '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)' : undefined,
+        background: !usesDynamicGlass
+          ? 'color-mix(in srgb, var(--lg-selection-fill) 62%, transparent)'
+          : (!chrome ? 'rgba(255, 255, 255, 0.16)' : undefined),
+        border: !usesDynamicGlass
+          ? '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)'
+          : (!chrome ? '0.6px solid rgba(255, 255, 255, 0.45)' : undefined),
         ...(resolvedTint ? ({ '--lg-seg-tint': resolvedTint } as React.CSSProperties) : undefined),
       }}
     >

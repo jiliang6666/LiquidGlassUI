@@ -239,9 +239,9 @@ function LGToastCard({
           display: 'flex',
           alignItems: 'center',
           gap: 10,
-          borderLeft: `3.5px solid ${tint}`,
         }}
       >
+        <span style={{ width: 3.5, alignSelf: 'stretch', borderRadius: 999, background: tint, flexShrink: 0 }} />
         <LGIcon name={icon} size={17} style={{ color: tint }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="lg-row" style={{ gap: 6 }}>
@@ -342,7 +342,8 @@ export function LGCallout({
   const { colors } = useLGTheme();
   const c = tone === 'success' ? colors.success : tone === 'warning' ? colors.warning : tone === 'danger' ? colors.danger : colors.info;
   return (
-    <div className="lg-subtle-fill lg-row" style={{ padding: '12px 14px', borderLeft: `3px solid ${c}`, borderRadius: 12, gap: 12 }}>
+    <div className="lg-subtle-fill lg-row" style={{ padding: '12px 14px', borderRadius: 12, gap: 12 }}>
+      <span style={{ width: 3, alignSelf: 'stretch', borderRadius: 999, background: c, flexShrink: 0 }} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
         <div className="lg-text-callout lg-muted" style={{ marginTop: 2 }}>{message}</div>

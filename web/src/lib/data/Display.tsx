@@ -586,6 +586,7 @@ export function LGCollapse({ items }: { items: ReadonlyArray<{ id: string; title
           <LGPanelGlass key={it.id} radius={12} padding={0}>
             <button
               type="button"
+              className="lg-focusable"
               onClick={() => setOpenID(open ? null : it.id)}
               style={{
                 width: '100%',
@@ -627,6 +628,7 @@ export function LGDisclosureCard({
     <LGCard padding={0}>
       <button
         type="button"
+        className="lg-focusable"
         onClick={() => setOpen((o) => !o)}
         style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
       >
@@ -699,13 +701,16 @@ export const LGPosterCardContent = React.memo(function LGPosterCardContent({
   posterOverlay?: React.ReactNode;
   metadataTrailing?: React.ReactNode;
 }) {
-  const { config, colors } = useLGTheme();
+  const { config, colors, isDark, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
   const radius = resolveCornerRadius(cornerRadius, overrides, 14, config);
   const titleSize = stylePreset === 'compact' ? 12 : 13;
   const metaSize = stylePreset === 'compact' ? 10.5 : 11;
   const lineGap = stylePreset === 'compact' ? 3 : 6;
   const safeRatio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 2 / 3;
+  const defaultBorder = usesDynamicGlass
+    ? (isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.62)')
+    : `color-mix(in srgb, ${colors.border} 65%, transparent)`;
   return (
     <div style={{ width, display: 'flex', flexDirection: 'column', gap: 7, userSelect: 'none' }}>
       <div
@@ -715,7 +720,7 @@ export const LGPosterCardContent = React.memo(function LGPosterCardContent({
           aspectRatio: String(safeRatio),
           borderRadius: radius,
           overflow: 'hidden',
-          border: `0.75px solid ${borderColor ?? `color-mix(in srgb, ${colors.border} 65%, transparent)`}`,
+          border: `0.75px solid ${borderColor ?? defaultBorder}`,
           background: 'color-mix(in srgb, var(--lg-fg) 6%, transparent)',
         }}
       >
