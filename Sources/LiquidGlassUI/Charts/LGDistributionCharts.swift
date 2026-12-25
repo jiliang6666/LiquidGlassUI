@@ -68,6 +68,7 @@ public struct LGScatterChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var effectiveChartStyle: LGChartStyle {
@@ -116,7 +117,7 @@ public struct LGScatterChart: View {
     private func styleFor(_ idx: Int, _ item: LGScatterSeries) -> LGChartSeriesStyle {
         LGChartSeriesStyle.resolved(
             at: idx,
-            overrideColor: item.color,
+            overrideColor: item.color ?? (idx == 0 ? overrides.tint : nil),
             overrideSymbol: item.symbol,
             scheme: scheme,
             theme: theme,
@@ -193,7 +194,7 @@ public struct LGScatterChart: View {
                     )
                 }
                 LGChartLegendStrip(entries: entries, trailingHint: nil) { toggledID in
-                    withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.16)) {
+                    withAnimation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                         if hiddenSeriesIDs.contains(toggledID) {
                             hiddenSeriesIDs.remove(toggledID)
                         } else if visibleSeries.count > 1 {
@@ -331,7 +332,7 @@ public struct LGScatterChart: View {
                     line.addLine(to: p1)
                     ctx.stroke(
                         line,
-                        with: .color(theme.accent.opacity(0.65)),
+                        with: .color(overrides.resolvedTint(fallback: theme.accent).opacity(0.65)),
                         style: StrokeStyle(lineWidth: 1.4, dash: [5, 4])
                     )
                 }
@@ -374,19 +375,19 @@ public struct LGScatterChart: View {
         .onContinuousHover { phase in
             switch phase {
             case .active(let loc):
+                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                 let next = nearestFlatPoint(to: loc, flat: flat, screenPoint: screenPoint)
                 if hoveredFlatIndex != next { hoveredFlatIndex = next }
             case .ended:
                 if hoveredFlatIndex != nil { hoveredFlatIndex = nil }
             }
         }
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { drag in
-                    let next = nearestFlatPoint(to: drag.location, flat: flat, screenPoint: screenPoint)
-                    if hoveredFlatIndex != next { hoveredFlatIndex = next }
-                }
-                .onEnded { _ in if hoveredFlatIndex != nil { hoveredFlatIndex = nil } }
+        .lgChartScrubGesture(
+            onScrub: { location in
+                let next = nearestFlatPoint(to: location, flat: flat, screenPoint: screenPoint)
+                if hoveredFlatIndex != next { hoveredFlatIndex = next }
+            },
+            onEnd: { if hoveredFlatIndex != nil { hoveredFlatIndex = nil } }
         )
     }
 
@@ -479,6 +480,7 @@ public struct LGHeatMap: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var effectiveChartStyle: LGChartStyle {
@@ -520,12 +522,12 @@ public struct LGHeatMap: View {
     }
 
     private func heatColor(normalized t: Double) -> Color {
-        if let baseTint {
+        if let effectiveTint = baseTint ?? overrides.tint {
             let clamped = min(max(t.isFinite ? t : 0, 0), 1)
             let highContrast = contrast == .increased
             let minOpacity = scheme == .dark ? (highContrast ? 0.16 : 0.12) : (highContrast ? 0.14 : 0.09)
             let maxOpacity = highContrast ? 1.0 : 0.94
-            return baseTint.opacity(minOpacity + clamped * (maxOpacity - minOpacity))
+            return effectiveTint.opacity(minOpacity + clamped * (maxOpacity - minOpacity))
         }
         return tone.rampColor(normalized: t, scheme: scheme, highContrast: contrast == .increased)
     }
@@ -587,7 +589,7 @@ public struct LGHeatMap: View {
                             ForEach(0..<rowCount, id: \.self) { r in
                                 Text(rowLabels[r])
                                     .font(.system(size: config.scaledFont(10), weight: activeRow == r ? .semibold : .regular, design: config.fontDesign))
-                                    .foregroundStyle(activeRow == r ? theme.accent : .secondary)
+                                    .foregroundStyle(activeRow == r ? overrides.resolvedTint(fallback: theme.accent) : .secondary)
                                     .frame(maxHeight: .infinity, alignment: .center)
                                     .lineLimit(1)
                             }
@@ -661,6 +663,7 @@ public struct LGHeatMap: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     let col = min(max(0, Int(floor(loc.x / max(1, cellW + cellGap)))), colCount - 1)
                                     let row = min(max(0, Int(floor(loc.y / max(1, cellH + cellGap)))), rowCount - 1)
                                     let next = row * colCount + col
@@ -669,15 +672,14 @@ public struct LGHeatMap: View {
                                     if hoveredFlatIndex != nil { hoveredFlatIndex = nil }
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        let col = min(max(0, Int(floor(drag.location.x / max(1, cellW + cellGap)))), colCount - 1)
-                                        let row = min(max(0, Int(floor(drag.location.y / max(1, cellH + cellGap)))), rowCount - 1)
-                                        let next = row * colCount + col
-                                        if hoveredFlatIndex != next { hoveredFlatIndex = next }
-                                    }
-                                    .onEnded { _ in if hoveredFlatIndex != nil { hoveredFlatIndex = nil } }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    let col = min(max(0, Int(floor(location.x / max(1, cellW + cellGap)))), colCount - 1)
+                                    let row = min(max(0, Int(floor(location.y / max(1, cellH + cellGap)))), rowCount - 1)
+                                    let next = row * colCount + col
+                                    if hoveredFlatIndex != next { hoveredFlatIndex = next }
+                                },
+                                onEnd: { if hoveredFlatIndex != nil { hoveredFlatIndex = nil } }
                             )
                         }
                         .frame(height: max(80, height - 44))
@@ -746,9 +748,7 @@ public struct LGHistogram: View {
     public var showsDataTableToggle: Bool
 
     private struct HistogramCache: Equatable {
-        let count: Int
-        let firstBits: UInt64
-        let lastBits: UInt64
+        let checksum: UInt64
         let binCount: Int?
         let showsDensityCurve: Bool
         let bins: [LGChartMath.HistogramBin]
@@ -763,6 +763,7 @@ public struct LGHistogram: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var effectiveChartStyle: LGChartStyle {
@@ -801,17 +802,13 @@ public struct LGHistogram: View {
         self.showsDataTableToggle = showsDataTableToggle
     }
 
-    private func computeHistogramPayload() -> (
+    private func computeHistogramPayload(checksum: UInt64) -> (
         bins: [LGChartMath.HistogramBin],
         stats: LGChartMath.BoxPlotStats?,
         kde: [(x: Double, density: Double)]
     ) {
-        let firstBits = (values.first ?? 0).bitPattern
-        let lastBits = (values.last ?? 0).bitPattern
         if let c = histogramCache,
-           c.count == values.count,
-           c.firstBits == firstBits,
-           c.lastBits == lastBits,
+           c.checksum == checksum,
            c.binCount == binCount,
            c.showsDensityCurve == showsDensityCurve {
             let kde = zip(c.kdeX, c.kdeY).map { (x: $0, density: $1) }
@@ -825,16 +822,14 @@ public struct LGHistogram: View {
         return (bins, stats, kde)
     }
 
-    private func refreshHistogramCache() {
+    private func refreshHistogramCache(checksum: UInt64) {
         let bins = LGChartMath.histogramBins(values: values, binCount: binCount)
         let stats = LGChartMath.boxPlotStats(values: values)
         let loX = bins.first?.lowerBound ?? 0
         let hiX = bins.last?.upperBound ?? 1
         let kde = showsDensityCurve ? LGChartMath.kdeBins(values: values, minValue: loX, maxValue: hiX, steps: 48) : []
         histogramCache = HistogramCache(
-            count: values.count,
-            firstBits: (values.first ?? 0).bitPattern,
-            lastBits: (values.last ?? 0).bitPattern,
+            checksum: checksum,
             binCount: binCount,
             showsDensityCurve: showsDensityCurve,
             bins: bins,
@@ -845,7 +840,8 @@ public struct LGHistogram: View {
     }
 
     public var body: some View {
-        let payload = computeHistogramPayload()
+        let checksum = LGChartMath.dataChecksum(values)
+        let payload = computeHistogramPayload(checksum: checksum)
         let bins = payload.bins
         let stats = payload.stats
         let maxCount = Double(bins.map(\.count).max() ?? 1)
@@ -855,7 +851,7 @@ public struct LGHistogram: View {
         let hiX = bins.last?.upperBound ?? 1
         let xSpan = max(0.0001, hiX - loX)
         let kde = payload.kde
-        let barColor = tint ?? LGChartPalette.color(at: 0, scheme: scheme, theme: theme, highContrast: contrast == .increased)
+        let barColor = tint ?? overrides.tint ?? LGChartPalette.color(at: 0, scheme: scheme, theme: theme, highContrast: contrast == .increased)
         let kdeColor = LGChartPalette.color(at: 1, scheme: scheme, theme: theme, highContrast: contrast == .increased)
         let plotHeight = max(92, height - 34)
         let effectiveCountUnit = countUnit ?? LGStrings.text("lg.chart.count", defaultValue: "频数")
@@ -1016,19 +1012,19 @@ public struct LGHistogram: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     let next = LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: bins.count)
                                     if hoveredIndex != next { hoveredIndex = next }
                                 case .ended:
                                     if hoveredIndex != nil { hoveredIndex = nil }
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        let next = LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: bins.count)
-                                        if hoveredIndex != next { hoveredIndex = next }
-                                    }
-                                    .onEnded { _ in if hoveredIndex != nil { hoveredIndex = nil } }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    let next = LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: bins.count)
+                                    if hoveredIndex != next { hoveredIndex = next }
+                                },
+                                onEnd: { if hoveredIndex != nil { hoveredIndex = nil } }
                             )
                         }
                         .frame(height: plotHeight)
@@ -1051,10 +1047,10 @@ public struct LGHistogram: View {
         .accessibilityLabel(
             (title.map { "\($0), " } ?? "") + LGStrings.text("lg.chart.a11y.histogram", defaultValue: "直方图")
         )
-        .onAppear { refreshHistogramCache() }
-        .onChange(of: values) { _, _ in refreshHistogramCache() }
-        .onChange(of: binCount) { _, _ in refreshHistogramCache() }
-        .onChange(of: showsDensityCurve) { _, _ in refreshHistogramCache() }
+        .onAppear { refreshHistogramCache(checksum: checksum) }
+        .onChange(of: checksum) { _, next in refreshHistogramCache(checksum: next) }
+        .onChange(of: binCount) { _, _ in refreshHistogramCache(checksum: checksum) }
+        .onChange(of: showsDensityCurve) { _, _ in refreshHistogramCache(checksum: checksum) }
     }
 }
 
@@ -1092,9 +1088,7 @@ public struct LGBoxPlot: View {
 
     private struct BoxPlotCategoryCache {
         let id: String
-        let count: Int
-        let firstBits: UInt64
-        let lastBits: UInt64
+        let checksum: UInt64
         let stats: LGChartMath.BoxPlotStats?
     }
 
@@ -1104,6 +1098,7 @@ public struct LGBoxPlot: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var effectiveChartStyle: LGChartStyle {
@@ -1138,29 +1133,46 @@ public struct LGBoxPlot: View {
         self.showsDataTableToggle = showsDataTableToggle
     }
 
-    private func refreshBoxPlotCache() {
-        boxPlotCache = categories.map { cat in
+    private func computeCategoriesFingerprint(_ checksums: [UInt64]) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+        for (cat, cs) in zip(categories, checksums) {
+            for byte in cat.id.utf8 {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+            var bits = cs
+            for _ in 0..<8 {
+                hash ^= (bits & 0xFF)
+                hash &*= prime
+                bits >>= 8
+            }
+        }
+        return hash
+    }
+
+    private func refreshBoxPlotCache(checksums: [UInt64]) {
+        boxPlotCache = zip(categories, checksums).map { cat, cs in
             BoxPlotCategoryCache(
                 id: cat.id,
-                count: cat.values.count,
-                firstBits: (cat.values.first ?? 0).bitPattern,
-                lastBits: (cat.values.last ?? 0).bitPattern,
+                checksum: cs,
                 stats: LGChartMath.boxPlotStats(values: cat.values)
             )
         }
     }
 
     public var body: some View {
-        let cacheMatches = boxPlotCache.count == categories.count && zip(boxPlotCache, categories).allSatisfy { cached, cat in
-            cached.id == cat.id
-                && cached.count == cat.values.count
-                && cached.firstBits == (cat.values.first ?? 0).bitPattern
-                && cached.lastBits == (cat.values.last ?? 0).bitPattern
+        let checksums = categories.map { LGChartMath.dataChecksum($0.values) }
+        let categoriesFingerprint = computeCategoriesFingerprint(checksums)
+        let cacheMatches = boxPlotCache.count == categories.count && zip(boxPlotCache, zip(categories, checksums)).allSatisfy { cached, pair in
+            cached.id == pair.0.id && cached.checksum == pair.1
         }
         let computed: [(category: LGBoxPlotCategory, stats: LGChartMath.BoxPlotStats, color: Color)] = categories.enumerated().compactMap { idx, cat in
             let stats = cacheMatches ? boxPlotCache[idx].stats : LGChartMath.boxPlotStats(values: cat.values)
             guard let s = stats else { return nil }
-            let color = cat.color ?? LGChartPalette.color(at: idx, scheme: scheme, theme: theme, highContrast: contrast == .increased)
+            let color = cat.color
+                ?? (idx == 0 ? overrides.tint : nil)
+                ?? LGChartPalette.color(at: idx, scheme: scheme, theme: theme, highContrast: contrast == .increased)
             return (cat, s, color)
         }
         let allValues = computed.flatMap { [$0.stats.min, $0.stats.max] } + referenceLines.map(\.value)
@@ -1222,7 +1234,7 @@ public struct LGBoxPlot: View {
                         HStack(spacing: 8) {
                             Text(entry.category.label)
                                 .font(.system(size: config.scaledFont(11), weight: isHovered ? .semibold : .regular))
-                                .foregroundStyle(isHovered ? theme.accent : .secondary)
+                                .foregroundStyle(isHovered ? overrides.resolvedTint(fallback: theme.accent) : .secondary)
                                 .frame(width: 72, alignment: .trailing)
                                 .lineLimit(1)
 
@@ -1284,7 +1296,14 @@ public struct LGBoxPlot: View {
                                 .frame(width: 44, alignment: .trailing)
                         }
                         .contentShape(Rectangle())
-                        .onHover { hoveredIndex = $0 ? idx : (hoveredIndex == idx ? nil : hoveredIndex) }
+                        .onHover { hovering in
+                            if hovering {
+                                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                                if hoveredIndex != idx { hoveredIndex = idx }
+                            } else if hoveredIndex == idx {
+                                hoveredIndex = nil
+                            }
+                        }
                     }
                 }
                 .lgChartKeyboardNavigation(itemCount: computed.count, activeIndex: $hoveredIndex)
@@ -1382,21 +1401,21 @@ public struct LGBoxPlot: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     let next = LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: computed.count)
                                     if hoveredIndex != next { hoveredIndex = next }
                                 case .ended:
                                     if hoveredIndex != nil { hoveredIndex = nil }
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        let next = LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: computed.count)
-                                        if hoveredIndex != next { hoveredIndex = next }
-                                    }
-                                    .onEnded { _ in
-                                        if hoveredIndex != nil { hoveredIndex = nil }
-                                    }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    let next = LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: computed.count)
+                                    if hoveredIndex != next { hoveredIndex = next }
+                                },
+                                onEnd: {
+                                    if hoveredIndex != nil { hoveredIndex = nil }
+                                }
                             )
                         }
                         .frame(height: plotHeight)
@@ -1420,7 +1439,7 @@ public struct LGBoxPlot: View {
         .accessibilityLabel(
             (title.map { "\($0), " } ?? "") + LGStrings.text("lg.chart.a11y.boxPlot", defaultValue: "箱线图")
         )
-        .onAppear { refreshBoxPlotCache() }
-        .onChange(of: categories.count) { _, _ in refreshBoxPlotCache() }
+        .onAppear { refreshBoxPlotCache(checksums: checksums) }
+        .onChange(of: categoriesFingerprint) { _, _ in refreshBoxPlotCache(checksums: checksums) }
     }
 }

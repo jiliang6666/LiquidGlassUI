@@ -20,10 +20,11 @@ public struct LGRangeSlider: View {
 
     @State private var activeThumb: Thumb?
     @State private var isHovered = false
+    @State private var dragAxisLocked: Bool? = nil
+    @State private var lastDragEndedAt: ContinuousClock.Instant? = nil
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -101,10 +102,10 @@ public struct LGRangeSlider: View {
     }
 
     public var body: some View {
-        let isDark = scheme == .dark
+        let isDark = theme.isDark
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
         let resolvedTint = tint ?? overrides.tint
-        let activeStart = resolvedTint ?? theme.accent
-        let activeEnd = resolvedTint?.opacity(0.78) ?? theme.accentSecondary
+        let accentColor = resolvedTint ?? theme.accent
         let resolvedTrackHeight = trackHeight.flatMap { $0.isFinite ? max(2, $0) : nil } ?? 5
         let resolvedKnobSize = knobSize.flatMap { $0.isFinite ? max(8, $0) : nil } ?? 16
         let minRowHeight = max(24, ceil(resolvedKnobSize * 1.16) + 2)
@@ -120,29 +121,110 @@ public struct LGRangeSlider: View {
             let barWidth = abs(highX - lowX)
 
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.09))
-                    .frame(height: resolvedTrackHeight)
+                if usesGlass {
+                    // Clean, quiet frosted capsule rail
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.11) : Color.primary.opacity(0.075))
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    Color.white.opacity(isDark ? 0.14 : 0.48),
+                                    lineWidth: config.borderWidth(0.5)
+                                )
+                                .allowsHitTesting(false)
+                        }
+                        .frame(height: resolvedTrackHeight)
 
-                Capsule()
-                    .fill(LinearGradient(colors: [activeStart, activeEnd], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(resolvedTrackHeight, barWidth), height: resolvedTrackHeight)
-                    .offset(x: barStartX + resolvedKnobSize / 2)
+                    // Pure jewel-clear aurora gradient segment + whisper-soft top hairline + diffused glow
+                    let fillStyle: AnyShapeStyle = resolvedTint.map { c in
+                        AnyShapeStyle(LinearGradient(colors: [c.opacity(0.80), c], startPoint: .leading, endPoint: .trailing))
+                    } ?? AnyShapeStyle(LinearGradient(colors: [theme.accentSecondary, theme.accent], startPoint: .leading, endPoint: .trailing))
 
-                thumbView(active: activeThumb == .lower, value: safeLower, isDark: isDark, knobSize: resolvedKnobSize, accent: activeStart)
+                    Capsule()
+                        .fill(fillStyle)
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [.white.opacity(isDark ? 0.28 : 0.45), .clear],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.5
+                                )
+                                .allowsHitTesting(false)
+                        }
+                        .frame(width: max(resolvedTrackHeight, barWidth), height: resolvedTrackHeight)
+                        .shadow(color: accentColor.opacity(0.42 * config.shadowIntensity), radius: 7, y: 2)
+                        .offset(x: barStartX + resolvedKnobSize / 2)
+                } else {
+                    // Flat neutral solid matte rail + single-color fill (zero gradient, zero rim, zero glow)
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.16 : 0.11))
+                        .frame(height: resolvedTrackHeight)
+
+                    Capsule()
+                        .fill(accentColor)
+                        .frame(width: max(resolvedTrackHeight, barWidth), height: resolvedTrackHeight)
+                        .offset(x: barStartX + resolvedKnobSize / 2)
+                }
+
+                thumbView(active: activeThumb == .lower, value: safeLower, isDark: isDark, usesGlass: usesGlass, knobSize: resolvedKnobSize, accent: accentColor)
                     .offset(x: lowX)
                     .zIndex(activeThumb == .lower ? 2 : 1)
 
-                thumbView(active: activeThumb == .upper, value: safeUpper, isDark: isDark, knobSize: resolvedKnobSize, accent: activeStart)
+                thumbView(active: activeThumb == .upper, value: safeUpper, isDark: isDark, usesGlass: usesGlass, knobSize: resolvedKnobSize, accent: accentColor)
                     .offset(x: highX)
                     .zIndex(activeThumb == .upper ? 2 : 1)
             }
             .frame(height: resolvedHeight)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0)
+                SpatialTapGesture()
+                    .onEnded { tap in
+                        guard isEnabled, activeThumb == nil else { return }
+                        if let ended = lastDragEndedAt, ended.duration(to: .now) < .milliseconds(80) {
+                            return
+                        }
+                        let target = LGGlassSlider.snappedValue(
+                            x: tap.location.x,
+                            knobSize: resolvedKnobSize,
+                            usableWidth: usable,
+                            range: bounds,
+                            step: step
+                        )
+                        let thumb = Self.nearestThumb(to: target, lower: safeLower, upper: safeUpper)
+                        let next = Self.clamped(target, thumb: thumb, lower: safeLower, upper: safeUpper, bounds: bounds, minSpan: minSpan)
+                        let anim: Animation? = (!reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0)
+                            ? config.motion.animation
+                            : nil
+                        withAnimation(anim) {
+                            switch thumb {
+                            case .lower where abs(next - lowerValue) > 1e-9: lowerValue = next
+                            case .upper where abs(next - upperValue) > 1e-9: upperValue = next
+                            default: break
+                            }
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 5)
                     .onChanged { drag in
                         guard isEnabled else { return }
+                        if dragAxisLocked == nil {
+                            let isHorizontal = abs(drag.translation.width) >= abs(drag.translation.height)
+                            dragAxisLocked = isHorizontal
+                            if !isHorizontal { return }
+                            let startTarget = LGGlassSlider.snappedValue(
+                                x: drag.startLocation.x,
+                                knobSize: resolvedKnobSize,
+                                usableWidth: usable,
+                                range: bounds,
+                                step: step
+                            )
+                            activeThumb = Self.nearestThumb(to: startTarget, lower: safeLower, upper: safeUpper)
+                        }
+                        guard dragAxisLocked == true, let thumb = activeThumb else { return }
                         let target = LGGlassSlider.snappedValue(
                             x: drag.location.x,
                             knobSize: resolvedKnobSize,
@@ -150,10 +232,6 @@ public struct LGRangeSlider: View {
                             range: bounds,
                             step: step
                         )
-                        if activeThumb == nil {
-                            activeThumb = Self.nearestThumb(to: target, lower: safeLower, upper: safeUpper)
-                        }
-                        guard let thumb = activeThumb else { return }
                         let next = Self.clamped(target, thumb: thumb, lower: safeLower, upper: safeUpper, bounds: bounds, minSpan: minSpan)
                         switch thumb {
                         case .lower where abs(next - lowerValue) > 1e-9: lowerValue = next
@@ -161,14 +239,23 @@ public struct LGRangeSlider: View {
                         default: break
                         }
                     }
-                    .onEnded { _ in activeThumb = nil }
+                    .onEnded { _ in
+                        if dragAxisLocked == true {
+                            lastDragEndedAt = .now
+                        }
+                        dragAxisLocked = nil
+                        activeThumb = nil
+                    }
             )
             .onHover { isHovered = $0 }
             .animation(animatesHover ? LG.Motion.hover : nil, value: activeThumb)
         }
         .frame(height: resolvedHeight)
         .opacity(isEnabled ? 1 : 0.45)
-        .onDisappear { activeThumb = nil }
+        .onDisappear {
+            dragAxisLocked = nil
+            activeThumb = nil
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityChildren {
             HStack {
@@ -180,36 +267,46 @@ public struct LGRangeSlider: View {
         }
     }
 
-    private func thumbView(active: Bool, value: Double, isDark: Bool, knobSize: CGFloat, accent: Color) -> some View {
+    private func thumbView(active: Bool, value: Double, isDark: Bool, usesGlass: Bool, knobSize: CGFloat, accent: Color) -> some View {
         let bubbleOffset = -(28 + (knobSize > 16 ? ceil((knobSize - 16) * 0.25) : 0))
         return Circle()
-            .fill(LinearGradient(colors: [.white, .white.opacity(isDark ? 0.86 : 0.92)], startPoint: .top, endPoint: .bottom))
+            .fill(Color.white)
             .overlay {
-                Circle().strokeBorder(active ? accent.opacity(0.75) : Color.black.opacity(0.08), lineWidth: active ? 1.25 : config.borderWidth(0.6))
-            }
-            .frame(width: knobSize, height: knobSize)
-            .shadow(color: .black.opacity((active ? 0.26 : 0.16) * config.shadowIntensity), radius: active ? 5 : 2.5, y: 1)
-            .scaleEffect(active && !reduceMotion ? 1.16 : 1.0)
-            .overlay(alignment: .top) {
-                if showsValueBubble && (active || (isHovered && activeThumb == nil)) {
-                    Text(bubbleText(value))
-                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: value))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .fixedSize()
-                        .background {
-                            rangeBubbleBackground(isDark: isDark)
-                        }
-                        .offset(y: bubbleOffset)
-                        .allowsHitTesting(false)
+                if active {
+                    Circle()
+                        .strokeBorder(accent.opacity(usesGlass ? 0.45 : 0.70), lineWidth: 1.25)
+                } else if !usesGlass {
+                    Circle()
+                        .strokeBorder(theme.border.opacity(0.45), lineWidth: config.borderWidth(0.5))
                 }
             }
+            .frame(width: knobSize, height: knobSize)
+            .shadow(
+                color: Color.black.opacity((active ? 0.20 : 0.16) * config.shadowIntensity),
+                radius: active ? 4 : 3,
+                y: 1.5
+            )
+            .scaleEffect(active && !reduceMotion ? 1.14 : 1.0)
+        .overlay(alignment: .top) {
+            if showsValueBubble && (active || (isHovered && activeThumb == nil)) {
+                Text(bubbleText(value))
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: value))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .fixedSize()
+                    .background {
+                        rangeBubbleBackground(isDark: isDark, usesGlass: usesGlass)
+                    }
+                    .offset(y: bubbleOffset)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     @ViewBuilder
-    private func rangeBubbleBackground(isDark: Bool) -> some View {
-        if theme.usesDynamicGlass(reduceTransparency: reduceTransparency) {
+    private func rangeBubbleBackground(isDark: Bool, usesGlass: Bool) -> some View {
+        if usesGlass {
             Capsule()
                 .fill(
                     LinearGradient(

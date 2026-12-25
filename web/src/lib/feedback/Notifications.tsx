@@ -18,10 +18,11 @@ export interface LGToastEntry {
   actionTitle?: string;
   onAction?: () => void;
   durationMs: number;
+  closing?: boolean;
 }
 
 interface ToastCtx {
-  push: (opts: Omit<LGToastEntry, 'id' | 'repeatCount' | 'placement' | 'durationMs'> & { placement?: LGToastPlacement; durationMs?: number }) => void;
+  push: (opts: Omit<LGToastEntry, 'id' | 'repeatCount' | 'placement' | 'durationMs' | 'closing'> & { placement?: LGToastPlacement; durationMs?: number }) => void;
   dismiss: (id: string) => void;
   dismissAll: () => void;
 }
@@ -32,6 +33,7 @@ class ToastStore {
   private entries: LGToastEntry[] = [];
   private listeners = new Set<ToastListener>();
   private timers = new Map<string, number>();
+  private exitTimers = new Map<string, number>();
   private hovered = new Set<string>();
 
   subscribe(fn: ToastListener): () => void {
@@ -43,13 +45,37 @@ class ToastStore {
     for (const fn of this.listeners) fn(this.entries);
   }
 
+  private removeNow(id: string) {
+    const et = this.exitTimers.get(id);
+    if (et) window.clearTimeout(et);
+    this.exitTimers.delete(id);
+    this.entries = this.entries.filter((e) => e.id !== id);
+    this.emit();
+  }
+
   dismiss(id: string) {
     const t = this.timers.get(id);
     if (t) window.clearTimeout(t);
     this.timers.delete(id);
     this.hovered.delete(id);
-    this.entries = this.entries.filter((e) => e.id !== id);
+
+    const existing = this.entries.find((e) => e.id === id);
+    if (!existing || existing.closing) return;
+
+    const isInstant =
+      typeof document !== 'undefined' &&
+      (document.documentElement.getAttribute('data-lg-motion') === 'instant' ||
+        (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
+
+    if (isInstant || typeof window === 'undefined') {
+      this.removeNow(id);
+      return;
+    }
+
+    this.entries = this.entries.map((e) => (e.id === id ? { ...e, closing: true } : e));
     this.emit();
+    const et = window.setTimeout(() => this.removeNow(id), 180);
+    this.exitTimers.set(id, et);
   }
 
   scheduleDismiss(id: string, ms: number) {
@@ -73,24 +99,31 @@ class ToastStore {
     }
   }
 
-  push(opts: Omit<LGToastEntry, 'id' | 'repeatCount' | 'placement' | 'durationMs'> & { placement?: LGToastPlacement; durationMs?: number }) {
+  push(opts: Omit<LGToastEntry, 'id' | 'repeatCount' | 'placement' | 'durationMs' | 'closing'> & { placement?: LGToastPlacement; durationMs?: number }) {
     const placement = opts.placement ?? 'topTrailing';
     const durationMs = opts.durationMs ?? 3600;
     const dup = this.entries.find((e) => e.title === opts.title && e.tone === opts.tone && e.placement === placement);
     if (dup) {
+      const et = this.exitTimers.get(dup.id);
+      if (et) window.clearTimeout(et);
+      this.exitTimers.delete(dup.id);
       this.scheduleDismiss(dup.id, durationMs);
-      this.entries = this.entries.map((e) => (e.id === dup.id ? { ...e, repeatCount: e.repeatCount + 1 } : e));
+      this.entries = this.entries.map((e) =>
+        e.id === dup.id ? { ...e, closing: false, repeatCount: e.repeatCount + 1 } : e
+      );
     } else {
       const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       this.scheduleDismiss(id, durationMs);
-      this.entries = [...this.entries.slice(-7), { ...opts, id, placement, durationMs, repeatCount: 1 }];
+      this.entries = [...this.entries.slice(-7), { ...opts, id, placement, durationMs, repeatCount: 1, closing: false }];
     }
     this.emit();
   }
 
   dismissAll() {
     for (const t of this.timers.values()) window.clearTimeout(t);
+    for (const et of this.exitTimers.values()) window.clearTimeout(et);
     this.timers.clear();
+    this.exitTimers.clear();
     this.hovered.clear();
     this.entries = [];
     this.emit();
@@ -98,7 +131,9 @@ class ToastStore {
 
   destroy() {
     for (const t of this.timers.values()) window.clearTimeout(t);
+    for (const et of this.exitTimers.values()) window.clearTimeout(et);
     this.timers.clear();
+    this.exitTimers.clear();
     this.hovered.clear();
     this.listeners.clear();
   }
@@ -200,22 +235,23 @@ function LGToastCard({
     }
   };
 
+  const isDragging = drag.x !== 0 || drag.y !== 0;
+
   return (
     <div
       role={entry.tone === 'danger' ? 'alert' : 'status'}
       aria-live={entry.tone === 'danger' ? 'assertive' : 'polite'}
+      className="lg-toast-card"
+      data-edge={entry.placement.startsWith('top') ? 'top' : 'bottom'}
+      data-state={entry.closing ? 'closed' : 'open'}
       style={{
-        pointerEvents: 'auto',
-        transform: `translate3d(${drag.x}px, ${drag.y}px, 0)`,
-        opacity: Math.max(0.25, 1 - (Math.abs(drag.x) + Math.abs(drag.y)) / 220),
-        transition: originRef.current ? 'none' : 'transform 220ms var(--lg-spring-ease), opacity 180ms ease',
-        animation: entry.placement.startsWith('top') ? 'lg-slide-in-top 200ms var(--lg-motion-ease)' : 'lg-slide-in-bottom 200ms var(--lg-motion-ease)',
-        touchAction: 'none',
+        pointerEvents: entry.closing ? 'none' : 'auto',
+        touchAction: 'pan-y',
       }}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
       onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest('button')) return;
+        if (entry.closing || (e.target as HTMLElement).closest('button')) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         originRef.current = { x: e.clientX, y: e.clientY };
         dragRef.current = { x: 0, y: 0 };
@@ -229,54 +265,62 @@ function LGToastCard({
       onPointerUp={(e) => endDrag(e.currentTarget, e.pointerId)}
       onPointerCancel={(e) => endDrag(e.currentTarget, e.pointerId)}
     >
-      <LGGlassSurface
-        variant="regular"
-        cornerRadius={18}
-        padding="10px 10px 10px 14px"
+      <div
         style={{
-          minWidth: 248,
-          maxWidth: 'min(370px, calc(100vw - 36px))',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
+          transform: isDragging ? `translate3d(${drag.x}px, ${drag.y}px, 0)` : undefined,
+          opacity: isDragging ? Math.max(0.25, 1 - (Math.abs(drag.x) + Math.abs(drag.y)) / 220) : undefined,
+          transition: originRef.current ? 'none' : 'transform 220ms var(--lg-spring-ease), opacity 180ms ease',
         }}
       >
-        <span style={{ width: 3.5, alignSelf: 'stretch', borderRadius: 999, background: tint, flexShrink: 0 }} />
-        <LGIcon name={icon} size={17} style={{ color: tint }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="lg-row" style={{ gap: 6 }}>
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{entry.title}</span>
-            {entry.repeatCount > 1 && (
-              <span
-                className="lg-tabular"
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: 700,
-                  padding: '1px 6px',
-                  borderRadius: 999,
-                  color: tint,
-                  background: `color-mix(in srgb, ${tint} 20%, transparent)`,
-                }}
-              >
-                ×{entry.repeatCount}
-              </span>
-            )}
+        <LGGlassSurface
+          variant="regular"
+          cornerRadius={18}
+          padding="10px 10px 10px 14px"
+          style={{
+            minWidth: 248,
+            maxWidth: 'min(370px, calc(100vw - 36px))',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
+          <span style={{ width: 3.5, alignSelf: 'stretch', borderRadius: 999, background: tint, flexShrink: 0 }} />
+          <LGIcon name={icon} size={17} style={{ color: tint }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="lg-row" style={{ gap: 6 }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{entry.title}</span>
+              {entry.repeatCount > 1 && (
+                <span
+                  className="lg-tabular"
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    padding: '1px 6px',
+                    borderRadius: 999,
+                    color: tint,
+                    background: `color-mix(in srgb, ${tint} 20%, transparent)`,
+                  }}
+                >
+                  ×{entry.repeatCount}
+                </span>
+              )}
+            </div>
+            {entry.message && <div className="lg-text-caption lg-muted" style={{ marginTop: 2 }}>{entry.message}</div>}
           </div>
-          {entry.message && <div className="lg-text-caption lg-muted" style={{ marginTop: 2 }}>{entry.message}</div>}
-        </div>
-        {entry.actionTitle && entry.onAction && (
-          <LGPillButton
-            tone="accent"
-            onClick={() => {
-              entry.onAction?.();
-              onDismiss();
-            }}
-          >
-            {entry.actionTitle}
-          </LGPillButton>
-        )}
-        <LGIconButton icon="close" label="关闭通知" tooltip="" size={22} cornerRadius={999} onClick={onDismiss} />
-      </LGGlassSurface>
+          {entry.actionTitle && entry.onAction && (
+            <LGPillButton
+              tone="accent"
+              onClick={() => {
+                entry.onAction?.();
+                onDismiss();
+              }}
+            >
+              {entry.actionTitle}
+            </LGPillButton>
+          )}
+          <LGIconButton icon="close" label="关闭通知" tooltip="" size={22} cornerRadius={999} onClick={onDismiss} />
+        </LGGlassSurface>
+      </div>
     </div>
   );
 }

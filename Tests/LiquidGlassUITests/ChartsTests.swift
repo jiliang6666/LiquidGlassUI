@@ -278,4 +278,13 @@ struct ChartsTests {
         #expect(LGChartStyle.solid.resolved(usesDynamicGlass: false) == .solid)
         #expect(LGChartStyle.minimal.resolved(usesDynamicGlass: false) == .minimal)
     }
+
+    @Test("Data checksum detects interior element mutations and canonicalizes signed zero")
+    func dataChecksumDetectsInteriorMutations() {
+        let base = [10.0, 20.0, 30.0, 40.0]
+        let interiorChanged = [10.0, 25.0, 30.0, 40.0]
+        #expect(LGChartMath.dataChecksum(base) != LGChartMath.dataChecksum(interiorChanged))
+        #expect(LGChartMath.dataChecksum([0.0, 1.0]) == LGChartMath.dataChecksum([-0.0, 1.0]))
+        #expect(LGChartMath.dataChecksum([1.0, .nan, 2.0]) == LGChartMath.dataChecksum([1.0, .infinity, 2.0]))
+    }
 }

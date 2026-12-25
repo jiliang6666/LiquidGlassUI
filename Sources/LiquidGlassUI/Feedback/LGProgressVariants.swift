@@ -33,6 +33,7 @@ public struct LGProgress: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         percentage: Double,
@@ -57,12 +58,25 @@ public struct LGProgress: View {
         value.isFinite ? min(max(value, 0), 100) : 0
     }
 
+    private var explicitTint: Color? {
+        tint ?? overrides.tint
+    }
+
     private var resolvedColor: Color {
         switch status {
         case .normal: return overrides.resolvedTint(explicit: tint, fallback: theme.accent)
         case .success: return theme.success
         case .warning: return theme.warning
         case .exception: return theme.danger
+        }
+    }
+
+    private var liquidLeadingColor: Color {
+        switch status {
+        case .normal:
+            return explicitTint?.opacity(0.80) ?? theme.accentSecondary
+        case .success, .warning, .exception:
+            return resolvedColor.opacity(0.80)
         }
     }
 
@@ -107,42 +121,31 @@ public struct LGProgress: View {
     }
 
     private func lineBody(_ value: Double, stroke: CGFloat, inside: Bool) -> some View {
-        HStack(spacing: LG.Space.sm) {
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        let isDark = theme.isDark
+        return HStack(spacing: LG.Space.sm) {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     if let radius = explicitLineRadius {
-                        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        shape.fill(Color.primary.opacity(0.10))
-                        shape
-                            .fill(LinearGradient(colors: [resolvedColor.opacity(0.82), resolvedColor], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: value > 0 ? max(proxy.size.width * value / 100, min(stroke, proxy.size.width)) : 0)
-                            .overlay(alignment: .trailing) {
-                                if inside && showsText {
-                                    Text(label(value))
-                                        .font(.system(size: min(11, max(8, stroke - 4)), weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(.white)
-                                        .padding(.trailing, 6)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                }
-                            }
-                            .shadow(color: resolvedColor.opacity(0.28 * config.shadowIntensity), radius: 4, y: 1)
+                        lineBar(
+                            shape: RoundedRectangle(cornerRadius: radius, style: .continuous),
+                            width: proxy.size.width,
+                            value: value,
+                            stroke: stroke,
+                            inside: inside,
+                            usesGlass: usesGlass,
+                            isDark: isDark
+                        )
                     } else {
-                        Capsule().fill(Color.primary.opacity(0.10))
-                        Capsule()
-                            .fill(LinearGradient(colors: [resolvedColor.opacity(0.82), resolvedColor], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: value > 0 ? max(proxy.size.width * value / 100, stroke) : 0)
-                            .overlay(alignment: .trailing) {
-                                if inside && showsText {
-                                    Text(label(value))
-                                        .font(.system(size: min(11, max(8, stroke - 4)), weight: .semibold).monospacedDigit())
-                                        .foregroundStyle(.white)
-                                        .padding(.trailing, 6)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                }
-                            }
-                            .shadow(color: resolvedColor.opacity(0.28 * config.shadowIntensity), radius: 4, y: 1)
+                        lineBar(
+                            shape: Capsule(),
+                            width: proxy.size.width,
+                            value: value,
+                            stroke: stroke,
+                            inside: inside,
+                            usesGlass: usesGlass,
+                            isDark: isDark
+                        )
                     }
                 }
             }
@@ -166,24 +169,160 @@ public struct LGProgress: View {
         }
     }
 
+    @ViewBuilder
+    private func lineBar<S: InsettableShape>(
+        shape: S,
+        width: CGFloat,
+        value: Double,
+        stroke: CGFloat,
+        inside: Bool,
+        usesGlass: Bool,
+        isDark: Bool
+    ) -> some View {
+        let clamped = value / 100.0
+        let fillWidth = value > 0 ? max(width * clamped, min(stroke, width)) : 0
+        if usesGlass {
+            // Clean, quiet frosted capsule track
+            shape
+                .fill(isDark ? Color.white.opacity(0.11) : Color.primary.opacity(0.075))
+                .overlay {
+                    shape
+                        .strokeBorder(
+                            Color.white.opacity(isDark ? 0.14 : 0.48),
+                            lineWidth: config.borderWidth(0.5)
+                        )
+                        .allowsHitTesting(false)
+                }
+
+            // Pure jewel-clear aurora gradient fill with whisper-soft top hairline and diffused glow
+            let fillStyle: AnyShapeStyle = (status == .normal && explicitTint == nil)
+                ? AnyShapeStyle(LinearGradient(colors: [theme.accentSecondary, theme.accent], startPoint: .leading, endPoint: .trailing))
+                : AnyShapeStyle(
+                    LinearGradient(
+                        colors: [resolvedColor.opacity(0.80), resolvedColor],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+
+            shape
+                .fill(fillStyle)
+                .overlay {
+                    shape
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(isDark ? 0.28 : 0.45), .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.5
+                        )
+                        .allowsHitTesting(false)
+                }
+                .overlay(alignment: .trailing) {
+                    if inside && showsText {
+                        Text(label(value))
+                            .font(.system(size: min(11, max(8, stroke - 4)), weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .shadow(color: .black.opacity(0.24), radius: 1, y: 0.5)
+                            .padding(.trailing, 6)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .frame(width: fillWidth)
+                .opacity(value > 0 ? 1 : 0)
+                .shadow(color: resolvedColor.opacity(0.42 * config.shadowIntensity), radius: 7, y: 2)
+        } else {
+            // Flat neutral solid matte track and single-color fill (zero gradient, zero rim, zero glow)
+            shape
+                .fill(Color.primary.opacity(isDark ? 0.16 : 0.11))
+
+            shape
+                .fill(resolvedColor)
+                .overlay(alignment: .trailing) {
+                    if inside && showsText {
+                        Text(label(value))
+                            .font(.system(size: min(11, max(8, stroke - 4)), weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.trailing, 6)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .frame(width: fillWidth)
+                .opacity(value > 0 ? 1 : 0)
+        }
+    }
+
+    private func ringAngularGradient(sweep: Double) -> AngularGradient {
+        if sweep < 0.999 {
+            let halfGap = (1.0 - sweep) * 0.5
+            let startDeg = -halfGap * 360.0
+            return AngularGradient(
+                gradient: Gradient(stops: [
+                    .init(color: liquidLeadingColor, location: halfGap),
+                    .init(color: resolvedColor, location: halfGap + sweep),
+                ]),
+                center: .center,
+                startAngle: .degrees(startDeg),
+                endAngle: .degrees(startDeg + 360.0)
+            )
+        }
+        return AngularGradient(
+            gradient: Gradient(stops: [
+                .init(color: liquidLeadingColor, location: 0.0),
+                .init(color: resolvedColor, location: 0.72),
+                .init(color: resolvedColor, location: 0.94),
+                .init(color: liquidLeadingColor, location: 1.0),
+            ]),
+            center: .center,
+            startAngle: .degrees(0),
+            endAngle: .degrees(360)
+        )
+    }
+
     private func ringBody(_ value: Double, size: CGFloat, stroke: CGFloat, sweep: Double, rotation: Double) -> some View {
-        ZStack {
-            Circle()
-                .inset(by: stroke / 2)
-                .trim(from: 0, to: sweep)
-                .stroke(Color.primary.opacity(0.10), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                .rotationEffect(.degrees(rotation))
-            if value > 0 {
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        let isDark = theme.isDark
+        let fraction = value / 100.0
+
+        return ZStack {
+            if usesGlass {
+                // Clean single-stroke quiet translucent ring track
                 Circle()
                     .inset(by: stroke / 2)
-                    .trim(from: 0, to: sweep * value / 100)
+                    .trim(from: 0, to: sweep)
+                    .stroke(Color.primary.opacity(isDark ? 0.13 : 0.08), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(.degrees(rotation))
+
+                // Pure single-stroke smooth aurora gradient arc + soft diffused glow
+                Circle()
+                    .inset(by: stroke / 2)
+                    .trim(from: 0, to: sweep * fraction)
                     .stroke(
-                        resolvedColor,
+                        ringAngularGradient(sweep: sweep),
                         style: StrokeStyle(lineWidth: stroke, lineCap: .round)
                     )
                     .rotationEffect(.degrees(rotation))
-                    .shadow(color: resolvedColor.opacity(0.30 * config.shadowIntensity), radius: 4)
+                    .shadow(color: resolvedColor.opacity(0.34 * config.shadowIntensity), radius: 6, y: 1)
+                    .opacity(value > 0 ? 1 : 0)
+            } else {
+                // Flat neutral track + single-color solid arc (zero gradient, zero glow)
+                Circle()
+                    .inset(by: stroke / 2)
+                    .trim(from: 0, to: sweep)
+                    .stroke(Color.primary.opacity(isDark ? 0.16 : 0.11), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(.degrees(rotation))
+
+                Circle()
+                    .inset(by: stroke / 2)
+                    .trim(from: 0, to: sweep * fraction)
+                    .stroke(resolvedColor, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(.degrees(rotation))
+                    .opacity(value > 0 ? 1 : 0)
             }
+
             if showsText {
                 Group {
                     if let statusSymbol {
@@ -341,6 +480,7 @@ public struct LGCheckboxGroup: View {
     public var maximum: Int?
     public var tint: Color?
 
+    @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
 
@@ -401,14 +541,16 @@ public struct LGCheckboxGroup: View {
     }
 
     private func row(label: String, isOn: Bool, isMixed: Bool, isDisabled: Bool, action: @escaping () -> Void) -> some View {
-        LGFocusButton(
-            cornerRadius: 6,
+        let rowRadius = config.scaledRadius(6)
+        return LGFocusButton(
+            cornerRadius: rowRadius,
             isEnabled: !isDisabled,
             accessibilityText: label,
             interaction: .row,
             liftsOnHover: false,
+            scalesCornerRadius: false,
             action: action
-        ) { _ in
+        ) { hovered in
             HStack(spacing: LG.Space.sm) {
                 ZStack {
                     LGCheckboxTrack(isOn: isOn, tint: tint ?? overrides.tint)
@@ -418,7 +560,13 @@ public struct LGCheckboxGroup: View {
                 }
                 Text(label).font(.system(size: config.scaledFont(12), design: config.fontDesign))
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                hovered && !isDisabled ? theme.selectionFill.opacity(0.58) : .clear,
+                in: RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
         }
         .accessibilityValue(isMixed ? LGStrings.text("lg.checkbox.mixed", defaultValue: "部分选中") : (isOn ? LGStrings.text("lg.common.checked", defaultValue: "已勾选") : LGStrings.text("lg.common.unchecked", defaultValue: "未勾选")))
         .accessibilityAddTraits(isOn ? .isSelected : [])

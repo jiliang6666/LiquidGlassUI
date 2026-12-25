@@ -182,6 +182,67 @@ public struct LGDataGridColumn<Row: Identifiable & Sendable>: Identifiable {
 
 // MARK: - High-Density Virtualized Data Grid
 
+/// Pure memoization cache preventing hover and column-resize frames from rebuilding row dictionaries
+/// or re-sorting unchanged row buffers. Retaining `cachedSourceRows` guarantees COW uniqueness so
+/// identical buffer addresses cannot conceal in-place parent mutations.
+@MainActor
+private final class LGDataGridRowCache<Row: Identifiable & Sendable> where Row.ID: Hashable & Sendable {
+    private var hasValue = false
+    private var cachedSortState: LGGridSortState = .unsorted
+    private var cachedSourceRows: [Row] = []
+    private var cachedAddress: UInt = 0
+    private var cachedCount: Int = 0
+    private var cachedDisplayedRows: [Row] = []
+    private var cachedOrderedIDs: [Row.ID] = []
+
+    func resolve(
+        rows: [Row],
+        columns: [LGDataGridColumn<Row>],
+        sortState: LGGridSortState
+    ) -> (rows: [Row], ids: [Row.ID]) {
+        guard !rows.isEmpty else {
+            if hasValue {
+                hasValue = false
+                cachedSourceRows = []
+                cachedDisplayedRows = []
+                cachedOrderedIDs = []
+                cachedAddress = 0
+                cachedCount = 0
+            }
+            return ([], [])
+        }
+        let address = rows.withUnsafeBufferPointer { buffer in
+            buffer.baseAddress.map { UInt(bitPattern: $0) } ?? 0
+        }
+        if hasValue,
+           cachedSortState == sortState,
+           cachedAddress == address,
+           cachedCount == rows.count {
+            return (cachedDisplayedRows, cachedOrderedIDs)
+        }
+        let displayed: [Row]
+        if sortState.direction != .none,
+           let colID = sortState.columnID,
+           let comp = columns.first(where: { $0.id == colID })?.comparator {
+            displayed = LGDataGridLogic.sortedRows(rows, sortState: sortState) { id in
+                guard id == colID else { return nil }
+                return { comp($0, $1) }
+            }
+        } else {
+            displayed = rows
+        }
+        let ids = displayed.map(\.id)
+        cachedSourceRows = rows
+        cachedAddress = address
+        cachedCount = rows.count
+        cachedSortState = sortState
+        cachedDisplayedRows = displayed
+        cachedOrderedIDs = ids
+        hasValue = true
+        return (displayed, ids)
+    }
+}
+
 /// High-density virtualized `LazyVStack` data grid with sticky header, tri-state column sorting,
 /// interactive column width resize handles, optional pinned leading column, expandable detail rows,
 /// optional summary footer, Shift-click range selection, density modes, and zebra striping.
@@ -203,12 +264,10 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
 
     @State private var columnWidths: [String: CGFloat] = [:]
     @State private var dragStartWidths: [String: CGFloat] = [:]
+    @State private var containerWidth: CGFloat = 0
     @State private var expandedRowIDs: Set<Row.ID> = []
     @State private var selectionAnchorID: Row.ID?
-    @State private var hoveredRowID: Row.ID?
-    @State private var cachedSortState: LGGridSortState = .unsorted
-    @State private var cachedInputIDs: [Row.ID] = []
-    @State private var cachedSortedIDs: [Row.ID] = []
+    @State private var rowCache = LGDataGridRowCache<Row>()
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
@@ -281,55 +340,6 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         overrides.resolvedTint(fallback: theme.accent)
     }
 
-    private var displayedRows: [Row] {
-        guard sortState.direction != .none, let colID = sortState.columnID else {
-            return rows
-        }
-        if sortState == cachedSortState,
-           cachedInputIDs.count == rows.count,
-           cachedSortedIDs.count == rows.count,
-           rows.map(\.id) == cachedInputIDs {
-            var byID: [Row.ID: Row] = [:]
-            byID.reserveCapacity(rows.count)
-            for row in rows {
-                byID[row.id] = row
-            }
-            let reconstructed = cachedSortedIDs.compactMap { byID[$0] }
-            if reconstructed.count == rows.count {
-                return reconstructed
-            }
-        }
-        guard let comp = columns.first(where: { $0.id == colID })?.comparator else {
-            return rows
-        }
-        return LGDataGridLogic.sortedRows(rows, sortState: sortState) { id in
-            guard id == colID else { return nil }
-            return { comp($0, $1) }
-        }
-    }
-
-    private func refreshSortCacheIfNeeded() {
-        let inputIDs = rows.map(\.id)
-        guard sortState.direction != .none,
-              let colID = sortState.columnID,
-              let comp = columns.first(where: { $0.id == colID })?.comparator else {
-            cachedSortState = .unsorted
-            cachedInputIDs = inputIDs
-            cachedSortedIDs = inputIDs
-            return
-        }
-        if sortState == cachedSortState && inputIDs == cachedInputIDs {
-            return
-        }
-        let sorted = LGDataGridLogic.sortedRows(rows, sortState: sortState) { id in
-            guard id == colID else { return nil }
-            return { comp($0, $1) }
-        }
-        cachedSortState = sortState
-        cachedInputIDs = inputIDs
-        cachedSortedIDs = sorted.map(\.id)
-    }
-
     private var pinnedColumns: [LGDataGridColumn<Row>] {
         columns.filter(\.isPinnedLeading)
     }
@@ -346,12 +356,37 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         }
     }
 
-    private func width(for column: LGDataGridColumn<Row>) -> CGFloat {
+    private func baseWidth(for column: LGDataGridColumn<Row>) -> CGFloat {
         columnWidths[column.id] ?? column.width
     }
 
-    private var allVisibleSelected: Bool {
-        !displayedRows.isEmpty && displayedRows.allSatisfy { selection.contains($0.id) }
+    private func resolvedColumnWidths() -> [String: CGFloat] {
+        var pinnedTotal: CGFloat = 0
+        var scrollableBaseTotal: CGFloat = 0
+        for column in columns {
+            let base = baseWidth(for: column)
+            if column.isPinnedLeading {
+                pinnedTotal += base
+            } else {
+                scrollableBaseTotal += base
+            }
+        }
+        let naturalTotal = leadingUtilityWidth + pinnedTotal + scrollableBaseTotal
+        let extra: CGFloat = (scrollableBaseTotal > 0 && containerWidth > naturalTotal + 1)
+            ? (containerWidth - naturalTotal)
+            : 0
+
+        var widths: [String: CGFloat] = [:]
+        widths.reserveCapacity(columns.count)
+        for column in columns {
+            let base = baseWidth(for: column)
+            if !column.isPinnedLeading, extra > 0 {
+                widths[column.id] = base + extra * (base / scrollableBaseTotal)
+            } else {
+                widths[column.id] = base
+            }
+        }
+        return widths
     }
 
     private var leadingUtilityWidth: CGFloat {
@@ -361,19 +396,22 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         return total
     }
 
-    private var totalScrollableWidth: CGFloat {
-        scrollableColumns.reduce(0) { $0 + width(for: $1) }
-    }
-
     public var body: some View {
         let radius = overrides.resolvedCornerRadius(fallback: config.scaledRadius(LG.Radius.md))
-        let rowsToRender = displayedRows
-        let orderedIDs = rowsToRender.map(\.id)
+        let resolved = rowCache.resolve(rows: rows, columns: columns, sortState: sortState)
+        let rowsToRender = resolved.rows
+        let orderedIDs = resolved.ids
         let allSelected = !orderedIDs.isEmpty && orderedIDs.allSatisfy { selection.contains($0) }
+        let widths = resolvedColumnWidths()
+        let pinnedCols = pinnedColumns
+        let scrollableCols = scrollableColumns
+        let estimatedBodyHeight = CGFloat(rowsToRender.count) * (effectiveDensity.rowMinHeight + 1)
+            + 36
+            + CGFloat(expandedRowIDs.count) * 80
 
         VStack(spacing: 0) {
             if rowsToRender.isEmpty {
-                headerBar(for: columns, visibleIDs: orderedIDs, allSelected: false)
+                headerBar(for: columns, widths: widths, visibleIDs: orderedIDs, allSelected: false)
                 LGEmptyPlaceholder(
                     size: .medium,
                     systemImage: "tablecells",
@@ -381,56 +419,29 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
                     subtitle: emptySubtitle ?? LGStrings.text("lg.kit.grid.emptySubtitle", defaultValue: "调整筛选条件或添加新数据以显示内容。")
                 )
                 .frame(maxWidth: .infinity, minHeight: 160)
-            } else {
+            } else if let maxH = maxHeight, estimatedBodyHeight > maxH {
                 ScrollView(.vertical) {
-                    if pinnedColumns.isEmpty {
-                        ScrollView(.horizontal) {
-                            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                Section {
-                                    ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
-                                        rowBlock(row, index: idx, visibleColumns: columns, orderedIDs: orderedIDs)
-                                    }
-                                } header: {
-                                    headerBar(for: columns, visibleIDs: orderedIDs, allSelected: allSelected)
-                                }
-                            }
-                            .frame(minWidth: leadingUtilityWidth + columns.reduce(0) { $0 + width(for: $1) }, alignment: .leading)
-                        }
-                    } else {
-                        // Pinned leading column(s) stay fixed while remaining columns scroll horizontally.
-                        HStack(alignment: .top, spacing: 0) {
-                            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                Section {
-                                    ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
-                                        pinnedRowSlice(row, index: idx, orderedIDs: orderedIDs)
-                                    }
-                                } header: {
-                                    headerBar(for: pinnedColumns, includeLeadingUtilities: true, visibleIDs: orderedIDs, allSelected: allSelected)
-                                }
-                            }
-                            .frame(width: leadingUtilityWidth + pinnedColumns.reduce(0) { $0 + width(for: $1) })
-                            .overlay(alignment: .trailing) {
-                                Rectangle()
-                                    .fill(theme.border.opacity(0.75))
-                                    .frame(width: 1)
-                            }
-
-                            ScrollView(.horizontal) {
-                                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                    Section {
-                                        ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
-                                            scrollableRowSlice(row, index: idx, orderedIDs: orderedIDs)
-                                        }
-                                    } header: {
-                                        headerBar(for: scrollableColumns, includeLeadingUtilities: false, visibleIDs: orderedIDs, allSelected: allSelected)
-                                    }
-                                }
-                                .frame(minWidth: totalScrollableWidth, alignment: .leading)
-                            }
-                        }
-                    }
+                    gridBodyContent(
+                        rowsToRender: rowsToRender,
+                        orderedIDs: orderedIDs,
+                        allSelected: allSelected,
+                        pinnedCols: pinnedCols,
+                        scrollableCols: scrollableCols,
+                        widths: widths,
+                        pinnedViews: [.sectionHeaders]
+                    )
                 }
-                .frame(maxHeight: maxHeight)
+                .frame(maxHeight: maxH)
+            } else {
+                gridBodyContent(
+                    rowsToRender: rowsToRender,
+                    orderedIDs: orderedIDs,
+                    allSelected: allSelected,
+                    pinnedCols: pinnedCols,
+                    scrollableCols: scrollableCols,
+                    widths: widths,
+                    pinnedViews: []
+                )
             }
 
             if hasFooter {
@@ -444,15 +455,97 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
                     .background(theme.selectionFill.opacity(theme.isDark ? 0.24 : 0.20))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { newW in
+            if abs(containerWidth - newW) > 0.5 {
+                containerWidth = newW
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .lgSolidSurface(.surface, radius: radius)
-        .onAppear { refreshSortCacheIfNeeded() }
-        .onChange(of: sortState) { _, _ in refreshSortCacheIfNeeded() }
-        .onChange(of: rows.count) { _, _ in refreshSortCacheIfNeeded() }
+    }
+
+    @ViewBuilder
+    private func gridBodyContent(
+        rowsToRender: [Row],
+        orderedIDs: [Row.ID],
+        allSelected: Bool,
+        pinnedCols: [LGDataGridColumn<Row>],
+        scrollableCols: [LGDataGridColumn<Row>],
+        widths: [String: CGFloat],
+        pinnedViews: PinnedScrollableViews
+    ) -> some View {
+        if pinnedCols.isEmpty {
+            let totalWidth = leadingUtilityWidth + columns.reduce(0) { $0 + (widths[$1.id] ?? $1.width) }
+            ScrollView(.horizontal) {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) {
+                    Section {
+                        ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
+                            rowBlock(row, index: idx, visibleColumns: columns, widths: widths, orderedIDs: orderedIDs)
+                        }
+                    } header: {
+                        headerBar(for: columns, widths: widths, visibleIDs: orderedIDs, allSelected: allSelected)
+                    }
+                }
+                .frame(minWidth: totalWidth, alignment: .leading)
+            }
+        } else {
+            let pinnedWidth = leadingUtilityWidth + pinnedCols.reduce(0) { $0 + (widths[$1.id] ?? $1.width) }
+            let scrollableWidth = scrollableCols.reduce(0) { $0 + (widths[$1.id] ?? $1.width) }
+            // Pinned leading column(s) stay fixed while remaining columns scroll horizontally.
+            LGDataGridPinnedHoverContainer(rowIDType: Row.ID.self) { hoveredRowID, onHoverChange in
+                HStack(alignment: .top, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) {
+                        Section {
+                            ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
+                                pinnedRowSlice(
+                                    row,
+                                    index: idx,
+                                    pinnedCols: pinnedCols,
+                                    widths: widths,
+                                    orderedIDs: orderedIDs,
+                                    isHovered: hoveredRowID == row.id,
+                                    onHoverChange: onHoverChange
+                                )
+                            }
+                        } header: {
+                            headerBar(for: pinnedCols, widths: widths, includeLeadingUtilities: true, visibleIDs: orderedIDs, allSelected: allSelected)
+                        }
+                    }
+                    .frame(width: pinnedWidth)
+                    .overlay(alignment: .trailing) {
+                        Rectangle()
+                            .fill(theme.border.opacity(0.75))
+                            .frame(width: 1)
+                    }
+
+                    ScrollView(.horizontal) {
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: pinnedViews) {
+                            Section {
+                                ForEach(Array(rowsToRender.enumerated()), id: \.element.id) { idx, row in
+                                    scrollableRowSlice(
+                                        row,
+                                        index: idx,
+                                        scrollableCols: scrollableCols,
+                                        widths: widths,
+                                        orderedIDs: orderedIDs,
+                                        isHovered: hoveredRowID == row.id,
+                                        onHoverChange: onHoverChange
+                                    )
+                                }
+                            } header: {
+                                headerBar(for: scrollableCols, widths: widths, includeLeadingUtilities: false, visibleIDs: orderedIDs, allSelected: allSelected)
+                            }
+                        }
+                        .frame(minWidth: scrollableWidth, alignment: .leading)
+                    }
+                }
+            }
+        }
     }
 
     private func headerBar(
         for cols: [LGDataGridColumn<Row>],
+        widths: [String: CGFloat],
         includeLeadingUtilities: Bool = true,
         visibleIDs: [Row.ID] = [],
         allSelected: Bool = false
@@ -479,7 +572,7 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
             }
 
             ForEach(cols) { column in
-                headerCell(column)
+                headerCell(column, widths: widths)
             }
         }
         .frame(height: 34)
@@ -493,13 +586,14 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         }
     }
 
-    private func headerCell(_ column: LGDataGridColumn<Row>) -> some View {
+    private func headerCell(_ column: LGDataGridColumn<Row>, widths: [String: CGFloat]) -> some View {
         let isActiveSort = sortState.columnID == column.id && sortState.direction != .none
         let sortIcon: String = switch (isActiveSort, sortState.direction) {
         case (true, .ascending): "chevron.up"
         case (true, .descending): "chevron.down"
         default: "chevron.up.chevron.down"
         }
+        let columnWidth = widths[column.id] ?? column.width
 
         return ZStack(alignment: .trailing) {
             HStack(spacing: 4) {
@@ -514,7 +608,7 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
                 }
             }
             .padding(.horizontal, LG.Space.sm)
-            .frame(width: width(for: column), height: 34, alignment: column.alignment)
+            .frame(width: columnWidth, height: 34, alignment: column.alignment)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard column.isSortable else { return }
@@ -538,7 +632,7 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .global)
                             .onChanged { value in
-                                let origin = dragStartWidths[column.id] ?? width(for: column)
+                                let origin = dragStartWidths[column.id] ?? columnWidth
                                 if dragStartWidths[column.id] == nil {
                                     dragStartWidths[column.id] = origin
                                 }
@@ -601,52 +695,57 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         }
     }
 
-    private func rowBlock(_ row: Row, index: Int, visibleColumns: [LGDataGridColumn<Row>], orderedIDs: [Row.ID]) -> some View {
+    private func rowBlock(
+        _ row: Row,
+        index: Int,
+        visibleColumns: [LGDataGridColumn<Row>],
+        widths: [String: CGFloat],
+        orderedIDs: [Row.ID]
+    ) -> some View {
         let isSelected = selection.contains(row.id)
         let isExpanded = expandedRowIDs.contains(row.id)
-        let isHovered = hoveredRowID == row.id
 
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                if selectionMode == .multiple {
-                    LGCheckboxTrack(isOn: isSelected)
-                        .frame(width: 34, height: effectiveDensity.rowMinHeight)
-                        .contentShape(Rectangle())
-                        .onTapGesture { handleRowTap(row.id, orderedIDs: orderedIDs) }
-                }
-
-                if hasDetail {
-                    Button {
-                        toggleExpand(row.id)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .frame(width: 28, height: effectiveDensity.rowMinHeight)
+            LGDataGridHoverRow(
+                normalBackground: rowBackground(isSelected: isSelected, isHovered: false, index: index),
+                hoveredBackground: rowBackground(isSelected: isSelected, isHovered: true, index: index),
+                onTap: { handleRowTap(row.id, orderedIDs: orderedIDs) }
+            ) {
+                HStack(spacing: 0) {
+                    if selectionMode == .multiple {
+                        LGCheckboxTrack(isOn: isSelected)
+                            .frame(width: 34, height: effectiveDensity.rowMinHeight)
                             .contentShape(Rectangle())
+                            .onTapGesture { handleRowTap(row.id, orderedIDs: orderedIDs) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        isExpanded
-                            ? LGStrings.text("lg.kit.grid.collapseRow", defaultValue: "收起详情")
-                            : LGStrings.text("lg.kit.grid.expandRow", defaultValue: "展开详情")
-                    )
-                }
 
-                ForEach(visibleColumns) { column in
-                    column.cell(row)
-                        .padding(.horizontal, LG.Space.sm)
-                        .padding(.vertical, effectiveDensity.verticalPadding)
-                        .frame(width: width(for: column), alignment: column.alignment)
-                        .frame(minHeight: effectiveDensity.rowMinHeight)
+                    if hasDetail {
+                        Button {
+                            toggleExpand(row.id)
+                        } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                                .frame(width: 28, height: effectiveDensity.rowMinHeight)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            isExpanded
+                                ? LGStrings.text("lg.kit.grid.collapseRow", defaultValue: "收起详情")
+                                : LGStrings.text("lg.kit.grid.expandRow", defaultValue: "展开详情")
+                        )
+                    }
+
+                    ForEach(visibleColumns) { column in
+                        column.cell(row)
+                            .padding(.horizontal, LG.Space.sm)
+                            .padding(.vertical, effectiveDensity.verticalPadding)
+                            .frame(width: widths[column.id] ?? column.width, alignment: column.alignment)
+                            .frame(minHeight: effectiveDensity.rowMinHeight)
+                    }
                 }
-            }
-            .background(rowBackground(isSelected: isSelected, isHovered: isHovered, index: index))
-            .contentShape(Rectangle())
-            .onTapGesture { handleRowTap(row.id, orderedIDs: orderedIDs) }
-            .onHover { hovering in
-                hoveredRowID = hovering ? row.id : (hoveredRowID == row.id ? nil : hoveredRowID)
             }
 
             if hasDetail && isExpanded {
@@ -661,9 +760,16 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         }
     }
 
-    private func pinnedRowSlice(_ row: Row, index: Int, orderedIDs: [Row.ID]) -> some View {
+    private func pinnedRowSlice(
+        _ row: Row,
+        index: Int,
+        pinnedCols: [LGDataGridColumn<Row>],
+        widths: [String: CGFloat],
+        orderedIDs: [Row.ID],
+        isHovered: Bool,
+        onHoverChange: @escaping @MainActor (Row.ID, Bool) -> Void
+    ) -> some View {
         let isSelected = selection.contains(row.id)
-        let isHovered = hoveredRowID == row.id
         let isExpanded = expandedRowIDs.contains(row.id)
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -692,11 +798,11 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
                             : LGStrings.text("lg.kit.grid.expandRow", defaultValue: "展开详情")
                     )
                 }
-                ForEach(pinnedColumns) { column in
+                ForEach(pinnedCols) { column in
                     column.cell(row)
                         .padding(.horizontal, LG.Space.sm)
                         .padding(.vertical, effectiveDensity.verticalPadding)
-                        .frame(width: width(for: column), alignment: column.alignment)
+                        .frame(width: widths[column.id] ?? column.width, alignment: column.alignment)
                         .frame(minHeight: effectiveDensity.rowMinHeight)
                 }
             }
@@ -704,7 +810,7 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
             .contentShape(Rectangle())
             .onTapGesture { handleRowTap(row.id, orderedIDs: orderedIDs) }
             .onHover { hovering in
-                hoveredRowID = hovering ? row.id : (hoveredRowID == row.id ? nil : hoveredRowID)
+                onHoverChange(row.id, hovering)
             }
 
             if hasDetail && isExpanded {
@@ -720,18 +826,25 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
         }
     }
 
-    private func scrollableRowSlice(_ row: Row, index: Int, orderedIDs: [Row.ID]) -> some View {
+    private func scrollableRowSlice(
+        _ row: Row,
+        index: Int,
+        scrollableCols: [LGDataGridColumn<Row>],
+        widths: [String: CGFloat],
+        orderedIDs: [Row.ID],
+        isHovered: Bool,
+        onHoverChange: @escaping @MainActor (Row.ID, Bool) -> Void
+    ) -> some View {
         let isSelected = selection.contains(row.id)
-        let isHovered = hoveredRowID == row.id
         let isExpanded = expandedRowIDs.contains(row.id)
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(scrollableColumns) { column in
+                ForEach(scrollableCols) { column in
                     column.cell(row)
                         .padding(.horizontal, LG.Space.sm)
                         .padding(.vertical, effectiveDensity.verticalPadding)
-                        .frame(width: width(for: column), alignment: column.alignment)
+                        .frame(width: widths[column.id] ?? column.width, alignment: column.alignment)
                         .frame(minHeight: effectiveDensity.rowMinHeight)
                 }
             }
@@ -739,7 +852,7 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
             .contentShape(Rectangle())
             .onTapGesture { handleRowTap(row.id, orderedIDs: orderedIDs) }
             .onHover { hovering in
-                hoveredRowID = hovering ? row.id : (hoveredRowID == row.id ? nil : hoveredRowID)
+                onHoverChange(row.id, hovering)
             }
 
             if hasDetail && isExpanded {
@@ -755,6 +868,67 @@ public struct LGDataGrid<Row: Identifiable & Sendable, Detail: View, Footer: Vie
             }
 
             LGRowDivider()
+        }
+    }
+}
+
+private struct LGDataGridHoverRow<Content: View>: View {
+    let normalBackground: Color
+    let hoveredBackground: Color
+    let onTap: () -> Void
+    let content: Content
+
+    @State private var isHovered = false
+
+    init(
+        normalBackground: Color,
+        hoveredBackground: Color,
+        onTap: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.normalBackground = normalBackground
+        self.hoveredBackground = hoveredBackground
+        self.onTap = onTap
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .background(isHovered ? hoveredBackground : normalBackground)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+            .onHover { next in
+                if next {
+                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                    if !isHovered { isHovered = true }
+                } else if isHovered {
+                    isHovered = false
+                }
+            }
+    }
+}
+
+private struct LGDataGridPinnedHoverContainer<RowID: Hashable, Content: View>: View {
+    @State private var hoveredRowID: RowID?
+    let content: (RowID?, @escaping @MainActor (RowID, Bool) -> Void) -> Content
+
+    init(
+        rowIDType: RowID.Type = RowID.self,
+        @ViewBuilder content: @escaping (RowID?, @escaping @MainActor (RowID, Bool) -> Void) -> Content
+    ) {
+        self.content = content
+    }
+
+    var body: some View {
+        content(hoveredRowID) { rowID, hovering in
+            if hovering {
+                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                if hoveredRowID != rowID {
+                    hoveredRowID = rowID
+                }
+            } else if hoveredRowID == rowID {
+                hoveredRowID = nil
+            }
         }
     }
 }

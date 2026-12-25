@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LGIcon } from '../core/icons.tsx';
 import { stepSegmentedValue } from '../core/math.ts';
-import { resolveControlHeight, scaledRadius, type LGControlSize } from '../core/spec.ts';
+import {
+  LGControlMetrics,
+  resolveControlHeight,
+  resolveCornerRadius,
+  scaledRadius,
+  type LGControlSize,
+} from '../core/spec.ts';
 import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGIconButton } from './Buttons.tsx';
 
@@ -16,6 +22,8 @@ export function LGSwitch({
   label,
   trackWidth,
   trackHeight,
+  className = '',
+  style,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -25,12 +33,20 @@ export function LGSwitch({
   label?: string;
   trackWidth?: number;
   trackHeight?: number;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedSize = size ?? overrides.controlSize ?? 'regular';
-  const w = trackWidth ?? (usesDynamicGlass ? (resolvedSize === 'small' ? 42 : resolvedSize === 'large' ? 56 : 48) : resolvedSize === 'small' ? 32 : resolvedSize === 'large' ? 44 : 38);
-  const h = trackHeight ?? (usesDynamicGlass ? (resolvedSize === 'small' ? 22 : resolvedSize === 'large' ? 30 : 26) : resolvedSize === 'small' ? 18 : resolvedSize === 'large' ? 26 : 22);
+  const defaultH = usesDynamicGlass
+    ? (resolvedSize === 'small' ? 22 : resolvedSize === 'large' ? 30 : 26)
+    : (resolvedSize === 'small' ? 18 : resolvedSize === 'large' ? 26 : 22);
+  const h = trackHeight ?? (overrides.controlHeight ? Math.max(18, Math.min(36, overrides.controlHeight)) : defaultH);
+  const defaultW = usesDynamicGlass
+    ? (resolvedSize === 'small' ? 42 : resolvedSize === 'large' ? 56 : 48)
+    : (resolvedSize === 'small' ? 32 : resolvedSize === 'large' ? 44 : 38);
+  const w = trackWidth ?? (trackHeight || overrides.controlHeight ? Math.round(h * (usesDynamicGlass ? 1.85 : 1.72)) : defaultW);
   const thumbH = h - 4;
   const thumbW = usesDynamicGlass ? Math.min(w - 6, Math.max(thumbH, Math.round(w * 0.56))) : thumbH;
   const travel = w - thumbW - 4;
@@ -44,13 +60,15 @@ export function LGSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="lg-switch lg-focusable"
+      className={`lg-switch lg-focusable ${className}`}
       data-on={checked ? 'true' : 'false'}
       style={{
         width: w,
         height: h,
         opacity: disabled ? 0.48 : 1,
+        ...(overrides.cornerRadius !== undefined ? { borderRadius: overrides.cornerRadius } : undefined),
         ...(resolvedTint ? ({ '--lg-switch-tint': resolvedTint } as React.CSSProperties) : undefined),
+        ...style,
       }}
     >
       <span
@@ -72,9 +90,11 @@ export function LGCheckbox({
   onChange,
   label,
   shape = 'rounded',
-  size = 'regular',
+  size,
   tint,
   disabled = false,
+  className = '',
+  style,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -83,21 +103,30 @@ export function LGCheckbox({
   size?: LGControlSize;
   tint?: string;
   disabled?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config, isDark, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
-  const dim = size === 'small' ? 16 : size === 'large' ? 21 : 18;
-  const r = shape === 'circle' ? 999 : scaledRadius(5, config);
+  const dim = resolvedSize === 'small' ? 16 : resolvedSize === 'large' ? 21 : 18;
+  const r =
+    shape === 'circle'
+      ? 999
+      : overrides.cornerRadius !== undefined
+        ? Math.min(dim / 2, Math.max(0, overrides.cornerRadius))
+        : scaledRadius(5, config);
   return (
     <label
+      className={`lg-checkbox-label ${className}`}
+      data-disabled={disabled ? 'true' : 'false'}
       style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 8,
         cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.5 : 1,
         userSelect: 'none',
+        ...({ '--lg-control-tint': resolvedTint } as React.CSSProperties),
+        ...style,
       }}
     >
       <button
@@ -106,7 +135,8 @@ export function LGCheckbox({
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="lg-focusable"
+        className="lg-checkbox-box lg-focusable"
+        data-checked={checked ? 'true' : 'false'}
         style={{
           width: dim,
           height: dim,
@@ -148,15 +178,19 @@ export function LGCheckboxGroup<T extends string>({
   onChange,
   direction = 'row',
   tint,
+  className = '',
+  style,
 }: {
   options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
   value: T[];
   onChange: (next: T[]) => void;
   direction?: 'row' | 'column';
   tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
-    <div style={{ display: 'flex', flexDirection: direction, flexWrap: 'wrap', gap: 12 }}>
+    <div className={className} style={{ display: 'flex', flexDirection: direction, flexWrap: 'wrap', gap: 10, ...style }}>
       {options.map((opt) => (
         <LGCheckbox
           key={opt.value}
@@ -181,27 +215,46 @@ export function LGRadioGroup<T extends string>({
   onChange,
   direction = 'row',
   tint,
+  size,
+  className = '',
+  style,
 }: {
   options: ReadonlyArray<{ value: T; label: string; disabled?: boolean }>;
   value: T;
   onChange: (next: T) => void;
   direction?: 'row' | 'column';
   tint?: string;
+  size?: LGControlSize;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config, isDark, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const dim = resolvedSize === 'small' ? 15 : resolvedSize === 'large' ? 20 : 17;
+  const dotDim = Math.round(dim * 0.5);
   return (
-    <div role="radiogroup" style={{ display: 'flex', flexDirection: direction, flexWrap: 'wrap', gap: 12 }}>
+    <div
+      role="radiogroup"
+      className={className}
+      style={{
+        display: 'flex',
+        flexDirection: direction,
+        flexWrap: 'wrap',
+        gap: 10,
+        ...({ '--lg-control-tint': resolvedTint } as React.CSSProperties),
+        ...style,
+      }}
+    >
       {options.map((opt) => {
         const selected = opt.value === value;
         return (
           <label
             key={opt.value}
+            className="lg-radio-label"
+            data-disabled={opt.disabled ? 'true' : 'false'}
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 7,
               cursor: opt.disabled ? 'not-allowed' : 'pointer',
               opacity: opt.disabled ? 0.45 : 1,
               userSelect: 'none',
@@ -213,10 +266,11 @@ export function LGRadioGroup<T extends string>({
               aria-checked={selected}
               disabled={opt.disabled}
               onClick={() => onChange(opt.value)}
-              className="lg-focusable"
+              className="lg-radio-circle lg-focusable"
+              data-checked={selected ? 'true' : 'false'}
               style={{
-                width: 17,
-                height: 17,
+                width: dim,
+                height: dim,
                 borderRadius: '50%',
                 padding: 0,
                 display: 'inline-flex',
@@ -233,14 +287,15 @@ export function LGRadioGroup<T extends string>({
                 boxShadow: selected && usesDynamicGlass
                   ? `0 0 8px color-mix(in srgb, ${resolvedTint} 26%, transparent)`
                   : (usesDynamicGlass ? `inset 0 0.5px 0 ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.80)'}` : undefined),
-                cursor: 'pointer',
+                transition: 'border-color 140ms ease, box-shadow 140ms ease, filter 140ms ease',
+                cursor: opt.disabled ? 'not-allowed' : 'pointer',
               }}
             >
               {selected && (
                 <span
                   style={{
-                    width: 8.5,
-                    height: 8.5,
+                    width: dotDim,
+                    height: dotDim,
                     borderRadius: '50%',
                     background: resolvedTint,
                   }}
@@ -268,10 +323,12 @@ export function LGSegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  size = 'regular',
+  size,
   tint,
   cornerRadius,
   chrome = true,
+  className = '',
+  style,
 }: {
   options: ReadonlyArray<LGSegmentedOption<T>>;
   value: T;
@@ -280,19 +337,80 @@ export function LGSegmentedControl<T extends string>({
   tint?: string;
   cornerRadius?: number;
   chrome?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { config, usesDynamicGlass } = useLGTheme();
   const overrides = useLGOverrides();
-  const resolvedSize = overrides.controlSize ?? size;
-  const h = resolvedSize === 'small' ? 24 : resolvedSize === 'large' ? 34 : 28;
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const baseH = resolvedSize === 'small' ? 24 : resolvedSize === 'large' ? 34 : 28;
+  const h = overrides.controlHeight ? Math.max(20, overrides.controlHeight - 6) : baseH;
   const resolvedTint = tint ?? overrides.tint;
   const shellRadius = cornerRadius ?? overrides.cornerRadius ?? (usesDynamicGlass ? 999 : scaledRadius(10, config));
+  const itemRadius = shellRadius === 999 ? 999 : Math.max(4, shellRadius - 3);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const animatedRef = useRef(false);
+  const [thumb, setThumb] = useState<{ left: number; top: number; width: number; height: number; ready: boolean; animated: boolean }>({
+    left: 0,
+    top: 3,
+    width: 0,
+    height: h,
+    ready: false,
+    animated: false,
+  });
+
+  const activeIdx = options.findIndex((o) => o.value === value);
+
+  const measure = useCallback(() => {
+    const activeEl = activeIdx >= 0 ? itemRefs.current[activeIdx] : null;
+    if (!activeEl) {
+      setThumb((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const left = activeEl.offsetLeft;
+    const top = activeEl.offsetTop;
+    const width = activeEl.offsetWidth;
+    const height = activeEl.offsetHeight;
+    if (width <= 0) return;
+    const shouldAnimate = animatedRef.current;
+    animatedRef.current = true;
+    setThumb((prev) => {
+      if (
+        prev.ready &&
+        prev.left === left &&
+        prev.top === top &&
+        prev.width === width &&
+        prev.height === height &&
+        prev.animated === shouldAnimate
+      ) {
+        return prev;
+      }
+      return { left, top, width, height, ready: true, animated: shouldAnimate };
+    });
+  }, [activeIdx]);
+
+  useLayoutEffect(() => {
+    measure();
+  }, [measure, options, h, config.fontScale]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [measure]);
 
   return (
     <div
+      ref={containerRef}
       role="tablist"
-      className={`lg-segmented ${chrome && usesDynamicGlass ? 'lg-floating-glass' : ''}`}
+      className={`lg-segmented ${chrome && usesDynamicGlass ? 'lg-floating-glass' : ''} ${className}`}
       data-tone="chrome"
+      data-chrome={chrome ? 'true' : 'false'}
+      data-has-thumb={thumb.ready ? 'true' : 'false'}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           const next = stepSegmentedValue(value, e.key === 'ArrowRight' ? 1 : -1, options);
@@ -311,13 +429,30 @@ export function LGSegmentedControl<T extends string>({
           ? '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)'
           : (!chrome ? '0.6px solid rgba(255, 255, 255, 0.45)' : undefined),
         ...(resolvedTint ? ({ '--lg-seg-tint': resolvedTint } as React.CSSProperties) : undefined),
+        ...style,
       }}
     >
-      {options.map((opt) => {
+      {thumb.ready && (
+        <span
+          aria-hidden="true"
+          className="lg-segmented-thumb"
+          data-animated={thumb.animated ? 'true' : 'false'}
+          style={{
+            width: thumb.width,
+            height: thumb.height,
+            borderRadius: itemRadius,
+            transform: `translate3d(${thumb.left}px, ${thumb.top}px, 0)`,
+          }}
+        />
+      )}
+      {options.map((opt, idx) => {
         const active = opt.value === value;
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
@@ -327,7 +462,7 @@ export function LGSegmentedControl<T extends string>({
             data-active={active ? 'true' : 'false'}
             style={{
               height: h,
-              borderRadius: shellRadius === 999 ? 999 : Math.max(4, shellRadius - 3),
+              borderRadius: itemRadius,
             }}
           >
             {opt.icon && <LGIcon name={opt.icon} size={13} />}
@@ -345,6 +480,8 @@ export function LGSegmentedTabs(props: {
   onSelect: (id: string) => void;
   size?: LGControlSize;
   tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
     <LGSegmentedControl
@@ -353,6 +490,8 @@ export function LGSegmentedTabs(props: {
       onChange={props.onSelect}
       size={props.size}
       tint={props.tint}
+      className={props.className}
+      style={props.style}
     />
   );
 }
@@ -363,7 +502,9 @@ export function LGToggleButton({
   label,
   icon,
   tint,
-  size = 'regular',
+  size,
+  className = '',
+  style,
 }: {
   pressed: boolean;
   onChange: (next: boolean) => void;
@@ -371,27 +512,29 @@ export function LGToggleButton({
   icon?: string;
   tint?: string;
   size?: LGControlSize;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config } = useLGTheme();
   const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
-  const h = size === 'small' ? 26 : size === 'large' ? 36 : 30;
+  const baseH = resolvedSize === 'small' ? 26 : resolvedSize === 'large' ? 36 : 30;
+  const h = resolveControlHeight(undefined, overrides, baseH);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
   return (
     <button
       type="button"
       aria-pressed={pressed}
       onClick={() => onChange(!pressed)}
-      className="lg-btn lg-focusable"
+      className={`lg-btn lg-toggle-btn lg-focusable ${className}`}
       style={{
         height: h,
         padding: '0 12px',
-        borderRadius: scaledRadius(8, config),
-        background: pressed ? `color-mix(in srgb, ${resolvedTint} 20%, transparent)` : 'rgba(var(--lg-window-base-rgb), 0.45)',
-        border: pressed
-          ? `0.8px solid color-mix(in srgb, ${resolvedTint} 55%, transparent)`
-          : '0.6px solid color-mix(in srgb, var(--lg-border) 72%, transparent)',
-        color: pressed ? resolvedTint : 'var(--lg-fg)',
+        borderRadius: r,
         fontSize: 12.5 * config.fontScale,
+        ...({ '--lg-toggle-tint': resolvedTint } as React.CSSProperties),
+        ...style,
       }}
     >
       {icon && <LGIcon name={icon} size={13} />}
@@ -406,15 +549,19 @@ export function LGToggleGroup<T extends string>({
   onChange,
   multiple = true,
   tint,
+  className = '',
+  style,
 }: {
   options: ReadonlyArray<{ value: T; label: string; icon?: string }>;
   values: T[];
   onChange: (next: T[]) => void;
   multiple?: boolean;
   tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   return (
-    <div className="lg-row-wrap" style={{ gap: 6 }}>
+    <div className={`lg-row-wrap ${className}`} style={{ gap: 6, ...style }}>
       {options.map((opt) => {
         const active = values.includes(opt.value);
         return (
@@ -449,6 +596,9 @@ export function LGStepper({
   unit = '',
   tint,
   height,
+  size,
+  className = '',
+  style,
 }: {
   value: number;
   onChange: (next: number) => void;
@@ -458,14 +608,20 @@ export function LGStepper({
   unit?: string;
   tint?: string;
   height?: number;
+  size?: LGControlSize;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { config } = useLGTheme();
   const overrides = useLGOverrides();
-  const h = resolveControlHeight(height, overrides, 30);
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const baseH = resolvedSize === 'small' ? 26 : resolvedSize === 'large' ? 36 : 30;
+  const h = resolveControlHeight(height, overrides, baseH);
+  const resolvedTint = tint ?? overrides.tint;
   const btnSize = Math.max(18, h - 6);
   return (
     <div
-      className="lg-subtle-fill"
+      className={`lg-subtle-fill ${className}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -473,6 +629,7 @@ export function LGStepper({
         height: h,
         padding: '0 4px',
         borderRadius: overrides.cornerRadius ?? 999,
+        ...style,
       }}
     >
       <LGIconButton
@@ -480,7 +637,7 @@ export function LGStepper({
         label="减少"
         tooltip=""
         size={btnSize}
-        tint={tint}
+        tint={resolvedTint}
         cornerRadius={999}
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, Number((value - step).toFixed(4))))}
@@ -496,7 +653,7 @@ export function LGStepper({
         label="增加"
         tooltip=""
         size={btnSize}
-        tint={tint}
+        tint={resolvedTint}
         cornerRadius={999}
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, Number((value + step).toFixed(4))))}
@@ -512,6 +669,10 @@ export function LGInputNumber({
   max = 9999,
   step = 1,
   placeholder = '0',
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   value: number;
   onChange: (next: number) => void;
@@ -519,21 +680,37 @@ export function LGInputNumber({
   max?: number;
   step?: number;
   placeholder?: string;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint;
+  const btnSize = Math.max(18, h - 10);
   return (
-    <div className="lg-input-shell lg-input-focus" style={{ width: 132, height: 32, padding: '0 6px' }}>
+    <div
+      className={`lg-input-shell lg-input-focus ${className}`}
+      style={{ width: 132, height: h, borderRadius: r, padding: '0 6px', ...style }}
+    >
       <LGIconButton
         icon="minus"
         label="减少"
         tooltip=""
-        size={22}
+        size={btnSize}
+        tint={resolvedTint}
         disabled={value <= min}
         onClick={() => onChange(Math.max(min, Number((value - step).toFixed(4))))}
       />
       <input
         type="number"
         className="lg-input-el lg-tabular"
-        style={{ textAlign: 'center' }}
+        style={{ textAlign: 'center', fontSize: metrics.fontSize * config.fontScale }}
         value={value}
         min={min}
         max={max}
@@ -548,7 +725,8 @@ export function LGInputNumber({
         icon="plus"
         label="增加"
         tooltip=""
-        size={22}
+        size={btnSize}
+        tint={resolvedTint}
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, Number((value + step).toFixed(4))))}
       />
@@ -556,7 +734,7 @@ export function LGInputNumber({
   );
 }
 
-// MARK: - LGRatingBar (half-star hover + capsule glass option)
+// MARK: - LGRatingBar (half-star hover + capsule glass option, cached rect + rAF coalescing)
 
 export function LGRatingBar({
   value,
@@ -564,20 +742,24 @@ export function LGRatingBar({
   max = 5,
   allowsHalf = true,
   showsScore = true,
+  variant,
   style = 'capsule',
   starSize = 16,
   tint,
   readOnly = false,
+  className = '',
 }: {
   value: number | null;
   onChange?: (next: number | null) => void;
   max?: number;
   allowsHalf?: boolean;
   showsScore?: boolean;
-  style?: 'capsule' | 'plain';
+  variant?: 'capsule' | 'plain';
+  style?: 'capsule' | 'plain' | React.CSSProperties;
   starSize?: number;
   tint?: string;
   readOnly?: boolean;
+  className?: string;
 }) {
   const { colors, config } = useLGTheme();
   const overrides = useLGOverrides();
@@ -585,10 +767,62 @@ export function LGRatingBar({
   const activeColor = tint ?? overrides.tint ?? colors.highlight;
   const shown = hovered ?? value ?? 0;
 
+  const resolvedVariant: 'capsule' | 'plain' =
+    variant ?? (typeof style === 'string' ? style : 'capsule');
+  const inlineStyle: React.CSSProperties | undefined =
+    typeof style === 'object' ? style : undefined;
+  const h = resolveControlHeight(undefined, overrides, 30);
+
+  const cachedStarRectRef = useRef<{ star: number; left: number; width: number } | null>(null);
+  const pendingMoveRef = useRef<{ star: number; clientX: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastHoveredRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    },
+    []
+  );
+
+  const cancelHoverRaf = () => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    pendingMoveRef.current = null;
+  };
+
+  const computeStarValue = (star: number, clientX: number, fallbackEl?: HTMLElement): number => {
+    const cached = cachedStarRectRef.current;
+    const rect =
+      cached && cached.star === star
+        ? cached
+        : fallbackEl
+          ? fallbackEl.getBoundingClientRect()
+          : null;
+    if (!rect) return star;
+    const isLeft = allowsHalf && clientX - rect.left < rect.width / 2;
+    return isLeft ? star - 0.5 : star;
+  };
+
   const row = (
     <div
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-      onPointerLeave={() => setHovered(null)}
+      className={resolvedVariant === 'plain' ? className : undefined}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 3,
+        ...(resolvedVariant === 'plain' ? inlineStyle : undefined),
+      }}
+      onPointerLeave={() => {
+        cancelHoverRaf();
+        cachedStarRectRef.current = null;
+        if (lastHoveredRef.current !== null) {
+          lastHoveredRef.current = null;
+          setHovered(null);
+        }
+      }}
     >
       {Array.from({ length: max }).map((_, idx) => {
         const star = idx + 1;
@@ -601,16 +835,39 @@ export function LGRatingBar({
             disabled={readOnly}
             aria-label={`${star} 星`}
             className="lg-focusable"
+            onPointerEnter={(e) => {
+              if (readOnly) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              cachedStarRectRef.current = { star, left: r.left, width: r.width };
+              const next = computeStarValue(star, e.clientX);
+              if (next !== lastHoveredRef.current) {
+                lastHoveredRef.current = next;
+                setHovered(next);
+              }
+            }}
             onPointerMove={(e) => {
               if (readOnly) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const isLeft = allowsHalf && e.clientX - rect.left < rect.width / 2;
-              setHovered(isLeft ? star - 0.5 : star);
+              if (!cachedStarRectRef.current || cachedStarRectRef.current.star !== star) {
+                const r = e.currentTarget.getBoundingClientRect();
+                cachedStarRectRef.current = { star, left: r.left, width: r.width };
+              }
+              pendingMoveRef.current = { star, clientX: e.clientX };
+              if (rafRef.current === null) {
+                rafRef.current = window.requestAnimationFrame(() => {
+                  rafRef.current = null;
+                  const move = pendingMoveRef.current;
+                  if (!move) return;
+                  const next = computeStarValue(move.star, move.clientX);
+                  if (next !== lastHoveredRef.current) {
+                    lastHoveredRef.current = next;
+                    setHovered(next);
+                  }
+                });
+              }
             }}
             onClick={(e) => {
               if (readOnly || !onChange) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const picked = allowsHalf && e.clientX - rect.left < rect.width / 2 ? star - 0.5 : star;
+              const picked = computeStarValue(star, e.clientX, e.currentTarget);
               onChange(value === picked ? null : picked);
             }}
             style={{
@@ -656,16 +913,17 @@ export function LGRatingBar({
     </div>
   );
 
-  if (style === 'plain') return row;
+  if (resolvedVariant === 'plain') return row;
   return (
     <div
-      className="lg-subtle-fill"
+      className={`lg-subtle-fill ${className}`}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        height: 30,
+        height: h,
         padding: '0 10px',
         borderRadius: overrides.cornerRadius ?? 999,
+        ...inlineStyle,
       }}
     >
       {row}

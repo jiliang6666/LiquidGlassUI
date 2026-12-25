@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { mixLinear, parseHex, toHex } from '../core/color.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { LGActivityRingMath, LGAvatarGroupMath, LGBadgeMath, LGGaugeMath, LGTaskProgressMath } from '../core/math.ts';
 import { resolveCornerRadius, scaledRadius } from '../core/spec.ts';
@@ -6,6 +7,256 @@ import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGCard, LGPanelGlass } from '../surfaces/Surfaces.tsx';
 import { LGCopyButton, LGIconButton } from '../controls/Buttons.tsx';
 import { LGGradientProgressBar } from '../feedback/ProgressAndEmpty.tsx';
+import { LGSparkline } from '../charts/TrendCharts.tsx';
+
+// MARK: - Internal Motion & Formatting Helpers
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+}
+
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormatter(useGrouping: boolean, decimals: number): Intl.NumberFormat {
+  const key = `${useGrouping ? 1 : 0}:${decimals}`;
+  let fmt = numberFormatCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('en-US', {
+      useGrouping,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    numberFormatCache.set(key, fmt);
+  }
+  return fmt;
+}
+
+function quantizeValue(value: number, decimals: number | undefined): number {
+  if (decimals === undefined || !Number.isFinite(value)) return value;
+  const factor = Math.pow(10, decimals);
+  return Math.round(value * factor) / factor;
+}
+
+function useAnimatedNumber(
+  target: number,
+  options: { duration?: number; animateOnMount?: boolean; instant?: boolean; decimals?: number } = {}
+): number {
+  const { duration = 650, animateOnMount = false, instant = false, decimals } = options;
+  const shouldSnap = instant || duration <= 0 || !Number.isFinite(target) || prefersReducedMotion();
+  const initialVal = shouldSnap || !animateOnMount ? target : 0;
+  const [display, setDisplay] = useState<number>(() => quantizeValue(initialVal, decimals));
+  const displayRef = useRef<number>(initialVal);
+  const committedRef = useRef<number>(quantizeValue(initialVal, decimals));
+
+  useEffect(() => {
+    if (shouldSnap) {
+      displayRef.current = target;
+      const committed = quantizeValue(target, decimals);
+      if (committed !== committedRef.current) {
+        committedRef.current = committed;
+        setDisplay(committed);
+      }
+      return;
+    }
+    const from = displayRef.current;
+    if (Math.abs(target - from) < 1e-9) {
+      displayRef.current = target;
+      const committed = quantizeValue(target, decimals);
+      if (committed !== committedRef.current) {
+        committedRef.current = committed;
+        setDisplay(committed);
+      }
+      return;
+    }
+    let rafId = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const t = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = t >= 1 ? target : from + (target - from) * eased;
+      displayRef.current = next;
+      const committed = quantizeValue(next, decimals);
+      if (committed !== committedRef.current) {
+        committedRef.current = committed;
+        setDisplay(committed);
+      }
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [target, duration, shouldSnap, decimals]);
+
+  return display;
+}
+
+function useAnimatedNumbers(
+  targets: readonly number[],
+  options: { duration?: number; animateOnMount?: boolean; instant?: boolean } = {}
+): number[] {
+  const { duration = 700, animateOnMount = false, instant = false } = options;
+  const shouldSnap = instant || duration <= 0 || prefersReducedMotion();
+  const targetsKey = targets.map((v) => (Number.isFinite(v) ? v : 0)).join(',');
+
+  const [values, setValues] = useState<number[]>(() =>
+    targets.map((v) => (shouldSnap || !animateOnMount ? (Number.isFinite(v) ? v : 0) : 0))
+  );
+  const currentRef = useRef<number[]>(values);
+
+  useEffect(() => {
+    const safeTargets = targets.map((v) => (Number.isFinite(v) ? v : 0));
+    if (shouldSnap) {
+      const same =
+        currentRef.current.length === safeTargets.length &&
+        safeTargets.every((v, i) => Math.abs(v - currentRef.current[i]) < 1e-9);
+      if (!same) {
+        currentRef.current = safeTargets;
+        setValues(safeTargets);
+      }
+      return;
+    }
+    const from = safeTargets.map((_, i) => currentRef.current[i] ?? 0);
+    const unchanged =
+      currentRef.current.length === safeTargets.length &&
+      safeTargets.every((v, i) => Math.abs(v - from[i]) < 1e-9);
+    if (unchanged) {
+      return;
+    }
+    let rafId = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const next = safeTargets.map((to, i) => (t >= 1 ? to : from[i] + (to - from[i]) * eased));
+      currentRef.current = next;
+      setValues(next);
+      if (t < 1) rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetsKey, duration, shouldSnap]);
+
+  return values;
+}
+
+interface ParsedMetricValue {
+  num: number;
+  leading: string;
+  trailing: string;
+  decimals: number;
+  useGrouping: boolean;
+}
+
+function parseAnimatableValue(value: string | number | undefined): ParsedMetricValue | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    const frac = String(value).split('.')[1];
+    return {
+      num: value,
+      leading: '',
+      trailing: '',
+      decimals: frac ? Math.min(4, frac.length) : 0,
+      useGrouping: Math.abs(value) >= 1000,
+    };
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const match = trimmed.match(/^([^0-9+-]*?)([+-]?\d{1,3}(?:,\d{3})*(?:\.\d+)?|[+-]?\d+(?:\.\d+)?)(.*)$/);
+  if (!match) return null;
+  const [, leading, rawNum, trailing] = match;
+  // Do not animate compound numeric strings like "2026-04-01", "v1.2.0", or "12 / 24"
+  if (/\d/.test(trailing)) return null;
+  const cleaned = rawNum.replace(/,/g, '');
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return null;
+  const decPart = cleaned.split('.')[1];
+  return {
+    num,
+    leading,
+    trailing,
+    decimals: decPart ? decPart.length : 0,
+    useGrouping: rawNum.includes(','),
+  };
+}
+
+function resolveTrendDirection(
+  trend?: string,
+  explicit?: 'up' | 'down' | 'flat'
+): 'up' | 'down' | 'flat' {
+  if (explicit) return explicit;
+  if (!trend) return 'flat';
+  const t = trend.trim();
+  if (!t || t === '—' || t === '-' || t === '0' || t === '持平' || t === '无变化') return 'flat';
+  const numMatch = t.match(/([+-]?\d+(?:\.\d+)?)/);
+  if (numMatch && Number.parseFloat(numMatch[1]) === 0) return 'flat';
+  if (t.startsWith('-') || t.startsWith('↓') || t.startsWith('↘')) return 'down';
+  if (t.startsWith('+') || t.startsWith('↑') || t.startsWith('↗')) return 'up';
+  return 'flat';
+}
+
+// MARK: - LGRollingNumber / LGCountUp
+
+export interface LGRollingNumberProps {
+  value: number;
+  duration?: number;
+  decimals?: number;
+  useGrouping?: boolean;
+  prefix?: string;
+  suffix?: string;
+  formatter?: (value: number) => string;
+  animateOnMount?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+}
+
+export const LGRollingNumber = React.memo(function LGRollingNumber({
+  value,
+  duration = 650,
+  decimals,
+  useGrouping = true,
+  prefix = '',
+  suffix = '',
+  formatter,
+  animateOnMount = false,
+  className = '',
+  style,
+}: LGRollingNumberProps) {
+  const { config } = useLGTheme();
+  const resolvedDecimals = useMemo(() => {
+    if (decimals !== undefined) return Math.max(0, Math.floor(decimals));
+    if (!Number.isFinite(value) || Number.isInteger(value)) return 0;
+    const part = String(value).split('.')[1];
+    return part ? Math.min(4, part.length) : 0;
+  }, [decimals, value]);
+
+  const display = useAnimatedNumber(value, {
+    duration,
+    animateOnMount,
+    instant: config.motion === 'instant',
+    decimals: formatter ? decimals : resolvedDecimals,
+  });
+
+  const formatted = formatter
+    ? formatter(display)
+    : Number.isFinite(display)
+      ? getNumberFormatter(useGrouping, resolvedDecimals).format(display)
+      : '—';
+
+  return (
+    <span className={`lg-tabular ${className}`.trim()} style={style}>
+      {prefix}
+      {formatted}
+      {suffix}
+    </span>
+  );
+});
+
+export const LGCountUp = LGRollingNumber;
 
 // MARK: - SectionHeader & KeyValueRow
 
@@ -249,17 +500,75 @@ export function LGStatPill({ label, value, tint }: { label: string; value: strin
   );
 }
 
-export function LGMetricTile({ title, value, delta, icon, positive }: { title: string; value: string; delta?: string; icon?: string; positive?: boolean }) {
+export function LGMetricTile({
+  title,
+  value,
+  numericValue,
+  decimals,
+  formatter,
+  animate = true,
+  animateOnMount = false,
+  delta,
+  icon,
+  positive,
+  tint,
+  className = '',
+  style,
+}: {
+  title: string;
+  value?: string | number;
+  numericValue?: number;
+  decimals?: number;
+  formatter?: (v: number) => string;
+  animate?: boolean;
+  animateOnMount?: boolean;
+  delta?: string;
+  icon?: string;
+  positive?: boolean | 'neutral';
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const parsed = useMemo(() => (numericValue === undefined ? parseAnimatableValue(value) : null), [numericValue, value]);
+
+  const deltaColor =
+    positive === false ? colors.danger : positive === 'neutral' ? 'var(--lg-fg-muted)' : colors.success;
+
   return (
-    <LGPanelGlass radius={14} padding={14}>
+    <LGPanelGlass radius={14} padding={14} className={className} style={style}>
       <div className="lg-row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
         <span className="lg-text-caption lg-muted">{title}</span>
-        {icon && <LGIcon name={icon} size={14} style={{ color: colors.accent }} />}
+        {icon && <LGIcon name={icon} size={14} style={{ color: resolvedTint }} />}
       </div>
-      <div className="lg-text-metric lg-tabular">{value}</div>
+      <div className="lg-text-metric lg-tabular">
+        {numericValue !== undefined ? (
+          <LGRollingNumber
+            value={numericValue}
+            decimals={decimals}
+            formatter={formatter}
+            animateOnMount={animate && animateOnMount}
+            duration={animate ? 650 : 0}
+          />
+        ) : animate && parsed ? (
+          <LGRollingNumber
+            value={parsed.num}
+            decimals={decimals ?? parsed.decimals}
+            useGrouping={parsed.useGrouping}
+            prefix={parsed.leading}
+            suffix={parsed.trailing}
+            formatter={formatter}
+            animateOnMount={animate && animateOnMount}
+            duration={animate ? 650 : 0}
+          />
+        ) : (
+          value ?? '—'
+        )}
+      </div>
       {delta && (
-        <div className="lg-text-caption lg-tabular" style={{ marginTop: 4, color: positive === false ? colors.danger : colors.success, fontWeight: 600 }}>
+        <div className="lg-text-caption lg-tabular" style={{ marginTop: 4, color: deltaColor, fontWeight: 600 }}>
           {delta}
         </div>
       )}
@@ -270,31 +579,148 @@ export function LGMetricTile({ title, value, delta, icon, positive }: { title: s
 export function LGStatisticCard({
   title,
   value,
+  numericValue,
+  decimals,
+  formatter,
+  animate = true,
+  animateOnMount = false,
+  prefix,
   unit,
   trend,
+  trendDirection,
+  trendLabel,
   icon,
+  tint,
+  sparkline,
+  className = '',
+  style,
 }: {
   title: string;
-  value: string;
+  value?: string | number;
+  numericValue?: number;
+  decimals?: number;
+  formatter?: (v: number) => string;
+  animate?: boolean;
+  animateOnMount?: boolean;
+  prefix?: React.ReactNode;
   unit?: string;
   trend?: string;
+  trendDirection?: 'up' | 'down' | 'flat';
+  trendLabel?: string;
   icon?: string;
+  tint?: string;
+  sparkline?: readonly number[];
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
-  const isUp = trend?.startsWith('+');
+  const { colors, isDark } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint;
+
+  const parsed = useMemo(() => (numericValue === undefined ? parseAnimatableValue(value) : null), [numericValue, value]);
+  const direction = resolveTrendDirection(trend, trendDirection);
+  const trendColor =
+    direction === 'up' ? colors.success : direction === 'down' ? colors.danger : 'var(--lg-fg-muted)';
+  const trendBg =
+    direction === 'flat'
+      ? `color-mix(in srgb, var(--lg-fg) ${isDark ? 10 : 6}%, transparent)`
+      : `color-mix(in srgb, ${trendColor} ${isDark ? 20 : 12}%, transparent)`;
+  const trendBorder =
+    direction === 'flat'
+      ? '0.6px solid color-mix(in srgb, var(--lg-fg) 14%, transparent)'
+      : `0.6px solid color-mix(in srgb, ${trendColor} 28%, transparent)`;
+  const glyph = direction === 'up' ? '↗' : direction === 'down' ? '↘' : '—';
+  const trimmedTrend = trend?.trim() ?? '';
+  const hasLeadingGlyph =
+    trimmedTrend.startsWith('↗') ||
+    trimmedTrend.startsWith('↘') ||
+    trimmedTrend.startsWith('↑') ||
+    trimmedTrend.startsWith('↓') ||
+    trimmedTrend === '—';
+
+  const sparkColor =
+    resolvedTint ?? (direction === 'up' ? colors.success : direction === 'down' ? colors.danger : colors.accent);
+
   return (
-    <LGCard padding={16} elevated={false}>
-      <div className="lg-row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-        <span className="lg-text-callout lg-muted">{title}</span>
-        {icon && <LGIconBadge icon={icon} size={28} />}
+    <LGCard
+      padding={16}
+      elevated={false}
+      tint={resolvedTint}
+      className={`lg-stat-card ${className}`.trim()}
+      style={style}
+    >
+      <div className="lg-row" style={{ justifyContent: 'space-between', marginBottom: 8, gap: 8 }}>
+        <span className="lg-text-callout lg-muted" style={{ fontWeight: 550 }}>{title}</span>
+        {icon && <LGIconBadge icon={icon} size={28} tint={resolvedTint} />}
       </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-        <span className="lg-text-metric lg-tabular">{value}</span>
-        {unit && <span className="lg-text-caption lg-muted">{unit}</span>}
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 5, flexWrap: 'wrap' }}>
+        {prefix !== undefined && (
+          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--lg-fg-muted)' }}>{prefix}</span>
+        )}
+        <span className="lg-text-metric lg-tabular">
+          {numericValue !== undefined ? (
+            <LGRollingNumber
+              value={numericValue}
+              decimals={decimals}
+              formatter={formatter}
+              animateOnMount={animate && animateOnMount}
+              duration={animate ? 650 : 0}
+            />
+          ) : animate && parsed ? (
+            <LGRollingNumber
+              value={parsed.num}
+              decimals={decimals ?? parsed.decimals}
+              useGrouping={parsed.useGrouping}
+              prefix={parsed.leading}
+              suffix={parsed.trailing}
+              formatter={formatter}
+              animateOnMount={animate && animateOnMount}
+              duration={animate ? 650 : 0}
+            />
+          ) : (
+            value ?? '—'
+          )}
+        </span>
+        {unit && (
+          <span
+            style={{
+              fontSize: 12.5,
+              fontWeight: 550,
+              color: 'var(--lg-fg-muted)',
+              letterSpacing: '0.01em',
+            }}
+          >
+            {unit}
+          </span>
+        )}
       </div>
+      {sparkline && sparkline.length > 1 && (
+        <div style={{ marginTop: 10 }}>
+          <LGSparkline values={sparkline} width="100%" height={32} color={sparkColor} highlightsLast />
+        </div>
+      )}
       {trend && (
-        <div className="lg-text-caption lg-tabular" style={{ marginTop: 6, color: isUp ? colors.success : colors.danger, fontWeight: 600 }}>
-          {trend} 较上周
+        <div className="lg-row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
+          <span
+            className="lg-tabular"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+              padding: '2px 7px',
+              borderRadius: 999,
+              fontSize: 11,
+              fontWeight: 650,
+              lineHeight: 1.35,
+              color: trendColor,
+              background: trendBg,
+              border: trendBorder,
+            }}
+          >
+            {!hasLeadingGlyph && <span aria-hidden="true">{glyph}</span>}
+            <span>{trimmedTrend}</span>
+          </span>
+          {trendLabel && <span className="lg-text-caption lg-muted">{trendLabel}</span>}
         </div>
       )}
     </LGCard>
@@ -324,6 +750,23 @@ export function LGCountdown({ targetTimestampMs, label = '距离发布还有' }:
 
 // MARK: - LGGauge & LGActivityRings
 
+function auroraGradientStart(color: string, secondary: string): string {
+  const parsedColor = parseHex(color);
+  const parsedSecondary = parseHex(secondary);
+  if (parsedColor && parsedSecondary) {
+    return toHex(mixLinear(parsedColor, parsedSecondary, 0.22));
+  }
+  return `color-mix(in srgb, ${color} 78%, ${secondary})`;
+}
+
+function liftRingColor(color: string, isDark: boolean): string {
+  const parsed = parseHex(color);
+  if (parsed) {
+    return toHex(mixLinear(parsed, { r: 1, g: 1, b: 1, a: 1 }, isDark ? 0.20 : 0.24));
+  }
+  return `color-mix(in srgb, ${color} 78%, #FFFFFF)`;
+}
+
 export function LGGauge({
   value,
   min = 0,
@@ -331,6 +774,10 @@ export function LGGauge({
   label = '性能指数',
   unit = '%',
   size = 148,
+  tint,
+  animateOnMount = false,
+  className = '',
+  style,
 }: {
   value: number;
   min?: number;
@@ -338,36 +785,132 @@ export function LGGauge({
   label?: string;
   unit?: string;
   size?: number;
+  tint?: string;
+  animateOnMount?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
-  const frac = LGGaugeMath.normalize(value, min, max);
+  const uid = useId().replace(/:/g, '');
+  const gradId = `lg-gauge-grad-${uid}`;
+  const { colors, isDark, usesDynamicGlass, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const accentEnd = tint ?? overrides.tint ?? colors.accent;
+  const gradStart =
+    accentEnd === colors.accent ? colors.accentSecondary : auroraGradientStart(accentEnd, colors.accentSecondary);
+
+  const animatedVal = useAnimatedNumber(value, {
+    duration: 720,
+    animateOnMount,
+    instant: config.motion === 'instant',
+  });
+
+  const frac = LGGaugeMath.normalize(animatedVal, min, max);
   const startAngle = -125;
   const endAngle = 125;
   const curAngle = startAngle + (endAngle - startAngle) * frac;
   const cx = size / 2;
   const cy = size / 2 + 6;
   const r = size * 0.39;
+  const strokeWidth = 10;
   const p0 = LGGaugeMath.arcPoint(cx, cy, r, startAngle);
   const p1 = LGGaugeMath.arcPoint(cx, cy, r, endAngle);
   const pc = LGGaugeMath.arcPoint(cx, cy, r, curAngle);
   const bgPath = `M${p0.x},${p0.y} A${r},${r} 0 1 1 ${p1.x},${p1.y}`;
   const fgLarge = curAngle - startAngle > 180 ? 1 : 0;
   const fgPath = `M${p0.x},${p0.y} A${r},${r} 0 ${fgLarge} 1 ${pc.x},${pc.y}`;
+  const showActiveArc = frac > 0.001;
+  const haloAlpha = Math.min(100, Math.max(0, Math.round(36 * config.shadowIntensity)));
+
   return (
-    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center' }}>
-      <svg width={size} height={size * 0.84} viewBox={`0 0 ${size} ${size * 0.84}`}>
-        <defs>
-          <linearGradient id="lg-gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={colors.accent} />
-            <stop offset="65%" stopColor={colors.accentSecondary} />
-            <stop offset="100%" stopColor={colors.highlight} />
-          </linearGradient>
-        </defs>
-        <path d={bgPath} fill="none" stroke="color-mix(in srgb, var(--lg-fg) 12%, transparent)" strokeWidth={10} strokeLinecap="round" />
-        <path d={fgPath} fill="none" stroke="url(#lg-gauge-grad)" strokeWidth={10} strokeLinecap="round" />
-        <circle cx={pc.x} cy={pc.y} r={5} fill="#FFFFFF" stroke={colors.accent} strokeWidth={2.5} />
+    <div
+      role="meter"
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={Math.round(value)}
+      className={`lg-gauge ${className}`.trim()}
+      data-glass={usesDynamicGlass ? 'true' : 'false'}
+      style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', ...style }}
+    >
+      <svg width={size} height={size * 0.84} viewBox={`0 0 ${size} ${size * 0.84}`} style={{ overflow: 'visible' }}>
+        {usesDynamicGlass && (
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor={gradStart} />
+              <stop offset="100%" stopColor={accentEnd} />
+            </linearGradient>
+          </defs>
+        )}
+
+        {/* Track */}
+        <path
+          d={bgPath}
+          fill="none"
+          stroke={
+            usesDynamicGlass
+              ? `color-mix(in srgb, var(--lg-fg) ${isDark ? 13 : 8}%, transparent)`
+              : `color-mix(in srgb, var(--lg-fg) ${isDark ? 16 : 11}%, transparent)`
+          }
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+        />
+
+        {/* Active Arc */}
+        {showActiveArc && (
+          <>
+            <g>
+              {usesDynamicGlass && haloAlpha > 0 && (
+                <path
+                  d={fgPath}
+                  fill="none"
+                  stroke={accentEnd}
+                  strokeWidth={strokeWidth + 5}
+                  strokeLinecap="round"
+                  opacity={(haloAlpha / 100) * 0.34}
+                />
+              )}
+              <path
+                d={fgPath}
+                fill="none"
+                stroke={usesDynamicGlass ? `url(#${gradId})` : accentEnd}
+                strokeWidth={strokeWidth}
+                strokeLinecap="round"
+              />
+            </g>
+            {usesDynamicGlass ? (
+              <g>
+                {haloAlpha > 0 && (
+                  <circle
+                    cx={pc.x}
+                    cy={pc.y + 1}
+                    r={5.9}
+                    fill={`rgba(0, 0, 0, ${isDark ? 0.26 : 0.14})`}
+                  />
+                )}
+                <circle
+                  cx={pc.x}
+                  cy={pc.y}
+                  r={4.8}
+                  fill="#FFFFFF"
+                  stroke={accentEnd}
+                  strokeWidth={2.2}
+                />
+              </g>
+            ) : (
+              <circle
+                cx={pc.x}
+                cy={pc.y}
+                r={4.8}
+                fill="var(--lg-window-base)"
+                stroke={accentEnd}
+                strokeWidth={2.2}
+              />
+            )}
+          </>
+        )}
+
         <text x={cx} y={cy + 2} textAnchor="middle" fill="var(--lg-fg)" fontSize={size * 0.16} fontWeight={700} className="lg-tabular">
-          {Math.round(value)}{unit}
+          {Math.round(animatedVal)}{unit}
         </text>
         <text x={cx} y={cy + 20} textAnchor="middle" fill="var(--lg-fg-muted)" fontSize={11}>
           {label}
@@ -380,45 +923,187 @@ export function LGGauge({
 export function LGActivityRings({
   items,
   size = 132,
+  animateOnMount = false,
+  className = '',
+  style,
 }: {
   items: ReadonlyArray<{ id: string; label: string; progress: number; color: string }>;
   size?: number;
+  animateOnMount?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const uid = useId().replace(/:/g, '');
+  const gradPrefix = `lg-activity-grad-${uid}`;
+  const { isDark, usesDynamicGlass, config } = useLGTheme();
   const stroke = 9;
   const gap = 4;
+  const targets = useMemo(() => items.map((it) => it.progress), [items]);
+  const animated = useAnimatedNumbers(targets, {
+    duration: 780,
+    animateOnMount,
+    instant: config.motion === 'instant',
+  });
+  const cx = size / 2;
+  const cy = size / 2;
+  const haloAlpha = Math.min(100, Math.max(0, Math.round(36 * config.shadowIntensity)));
+  const haloOpacity = (haloAlpha / 100) * 0.34;
+
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>
-      <svg width={size} height={size}>
+    <div
+      className={`lg-activity-rings ${className}`.trim()}
+      data-glass={usesDynamicGlass ? 'true' : 'false'}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 16, ...style }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={{ overflow: 'visible' }}>
+        {usesDynamicGlass && (
+          <defs>
+            {items.map((item, idx) => (
+              <linearGradient key={item.id} id={`${gradPrefix}-${idx}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={liftRingColor(item.color, isDark)} />
+                <stop offset="100%" stopColor={item.color} />
+              </linearGradient>
+            ))}
+          </defs>
+        )}
         {items.map((item, idx) => {
           const r = size / 2 - stroke / 2 - idx * (stroke + gap) - 2;
+          if (r <= 2) return null;
           const circ = 2 * Math.PI * r;
-          const { remainder } = LGActivityRingMath.laps(item.progress);
+          const animProg = Math.max(0, animated[idx] ?? 0);
+          const { completedLaps, remainder } = LGActivityRingMath.laps(animProg);
+          const hasOverflowLap = completedLaps >= 1 && animProg > 1.001;
+          const lapFraction = hasOverflowLap ? (animProg - Math.floor(animProg) || 1) : 0;
+          const tipAngleRad = (lapFraction * 2 * Math.PI) - Math.PI / 2;
+          const tipX = cx + r * Math.cos(tipAngleRad);
+          const tipY = cy + r * Math.sin(tipAngleRad);
+          const activeStroke = usesDynamicGlass ? `url(#${gradPrefix}-${idx})` : item.color;
+          const showHalo = usesDynamicGlass && haloAlpha > 0;
+
           return (
             <g key={item.id}>
-              <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={item.color} strokeOpacity={0.18} strokeWidth={stroke} />
+              {/* Track */}
               <circle
-                cx={size / 2}
-                cy={size / 2}
+                cx={cx}
+                cy={cy}
                 r={r}
                 fill="none"
-                stroke={item.color}
+                stroke={
+                  usesDynamicGlass
+                    ? item.color
+                    : `color-mix(in srgb, var(--lg-fg) ${isDark ? 16 : 11}%, transparent)`
+                }
+                strokeOpacity={usesDynamicGlass ? 0.15 : 1}
                 strokeWidth={stroke}
-                strokeLinecap="round"
-                strokeDasharray={circ}
-                strokeDashoffset={circ * (1 - remainder)}
-                transform={`rotate(-90 ${size / 2} ${size / 2})`}
-                style={{ transition: 'stroke-dashoffset 320ms var(--lg-motion-ease)' }}
               />
+
+              {/* Active Ring */}
+              <g>
+                {completedLaps >= 1 ? (
+                  <>
+                    {/* GPU-fast vector halo underlay for completed ring */}
+                    {showHalo && (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={r}
+                        fill="none"
+                        stroke={item.color}
+                        strokeWidth={stroke + 5}
+                        opacity={haloOpacity}
+                      />
+                    )}
+                    {/* Keep the full 100% ring lit for completed laps */}
+                    <circle cx={cx} cy={cy} r={r} fill="none" stroke={activeStroke} strokeWidth={stroke} />
+                    {/* Overlapping lap arc */}
+                    {hasOverflowLap && (
+                      <g>
+                        {usesDynamicGlass && (
+                          <circle cx={tipX} cy={tipY} r={stroke / 2 + 1.2} fill="rgba(0, 0, 0, 0.22)" />
+                        )}
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={r}
+                          fill="none"
+                          stroke={activeStroke}
+                          strokeWidth={stroke}
+                          strokeLinecap="round"
+                          strokeDasharray={circ}
+                          strokeDashoffset={circ * (1 - lapFraction)}
+                          transform={`rotate(-90 ${cx} ${cy})`}
+                        />
+                        {!usesDynamicGlass && (
+                          <circle
+                            cx={tipX}
+                            cy={tipY}
+                            r={stroke * 0.44}
+                            fill={item.color}
+                            stroke="var(--lg-window-base)"
+                            strokeWidth={1.5}
+                          />
+                        )}
+                      </g>
+                    )}
+                  </>
+                ) : (
+                  animProg > 0.001 && (
+                    <>
+                      {showHalo && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={r}
+                          fill="none"
+                          stroke={item.color}
+                          strokeWidth={stroke + 5}
+                          strokeLinecap="round"
+                          strokeDasharray={circ}
+                          strokeDashoffset={circ * (1 - remainder)}
+                          transform={`rotate(-90 ${cx} ${cy})`}
+                          opacity={haloOpacity}
+                        />
+                      )}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={r}
+                        fill="none"
+                        stroke={activeStroke}
+                        strokeWidth={stroke}
+                        strokeLinecap="round"
+                        strokeDasharray={circ}
+                        strokeDashoffset={circ * (1 - remainder)}
+                        transform={`rotate(-90 ${cx} ${cy})`}
+                      />
+                    </>
+                  )
+                )}
+              </g>
             </g>
           );
         })}
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {items.map((item) => (
+        {items.map((item, idx) => (
           <div key={item.id} className="lg-row" style={{ gap: 7, fontSize: 12 }}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: item.color }} />
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                backgroundColor: usesDynamicGlass ? 'transparent' : item.color,
+                backgroundImage: usesDynamicGlass
+                  ? `linear-gradient(135deg, ${liftRingColor(item.color, isDark)}, ${item.color})`
+                  : 'none',
+                boxShadow:
+                  usesDynamicGlass && haloAlpha > 0
+                    ? `0 1px 4px color-mix(in srgb, ${item.color} ${haloAlpha}%, transparent)`
+                    : 'none',
+              }}
+            />
             <span className="lg-muted">{item.label}</span>
-            <span className="lg-tabular" style={{ fontWeight: 700 }}>{Math.round(item.progress * 100)}%</span>
+            <span className="lg-tabular" style={{ fontWeight: 700 }}>{Math.round((animated[idx] ?? item.progress) * 100)}%</span>
           </div>
         ))}
       </div>
@@ -426,23 +1111,30 @@ export function LGActivityRings({
   );
 }
 
-// MARK: - LGCarousel (global drag coordinates, zero offset feedback)
+// MARK: - LGCarousel (global drag coordinates, vertical-scroll friendly)
 
 export function LGCarousel<T extends { id: string }>({
   items,
   height = 150,
   renderItem,
+  className = '',
+  style,
 }: {
   items: readonly T[];
   height?: number;
   renderItem: (item: T) => React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config } = useLGTheme();
   const [index, setIndex] = useState(0);
   const [dragX, setDragX] = useState(0);
-  const dragXRef = React.useRef(0);
-  const startX = React.useRef<number | null>(null);
-  const widthRef = React.useRef(400);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragXRef = useRef(0);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lockRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
+  const capturedRef = useRef(false);
+  const widthRef = useRef(400);
 
   if (items.length === 0) return null;
   const safeIndex = ((index % items.length) + items.length) % items.length;
@@ -452,17 +1144,30 @@ export function LGCarousel<T extends { id: string }>({
   };
 
   const endSwipe = (el: HTMLDivElement, pointerId: number) => {
-    if (startX.current === null) return;
-    startX.current = null;
-    try { el.releasePointerCapture(pointerId); } catch { /* ignore */ }
-    if (dragXRef.current < -widthRef.current * 0.18) step(1);
-    else if (dragXRef.current > widthRef.current * 0.18) step(-1);
+    if (startRef.current === null) return;
+    const wasHorizontal = lockRef.current === 'horizontal';
+    startRef.current = null;
+    lockRef.current = 'none';
+    if (capturedRef.current) {
+      capturedRef.current = false;
+      try {
+        el.releasePointerCapture(pointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (wasHorizontal) {
+      if (dragXRef.current < -widthRef.current * 0.18) step(1);
+      else if (dragXRef.current > widthRef.current * 0.18) step(-1);
+    }
     dragXRef.current = 0;
     setDragX(0);
+    setIsDragging(false);
   };
 
   return (
     <div
+      className={className}
       style={{
         position: 'relative',
         width: '100%',
@@ -470,18 +1175,39 @@ export function LGCarousel<T extends { id: string }>({
         borderRadius: scaledRadius(14, config),
         overflow: 'hidden',
         userSelect: 'none',
-        touchAction: 'none',
+        touchAction: 'pan-y',
+        ...style,
       }}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button')) return;
         widthRef.current = e.currentTarget.clientWidth || 400;
-        startX.current = e.clientX;
+        startRef.current = { x: e.clientX, y: e.clientY };
+        lockRef.current = 'none';
+        capturedRef.current = false;
         dragXRef.current = 0;
-        e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
-        if (startX.current === null) return;
-        const dx = e.clientX - startX.current;
+        if (startRef.current === null) return;
+        const dx = e.clientX - startRef.current.x;
+        const dy = e.clientY - startRef.current.y;
+        if (lockRef.current === 'none') {
+          if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+            lockRef.current = 'horizontal';
+            setIsDragging(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              capturedRef.current = true;
+            } catch {
+              /* ignore */
+            }
+          } else if (Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) {
+            lockRef.current = 'vertical';
+            return;
+          } else {
+            return;
+          }
+        }
+        if (lockRef.current !== 'horizontal') return;
         dragXRef.current = dx;
         setDragX(dx);
       }}
@@ -493,7 +1219,7 @@ export function LGCarousel<T extends { id: string }>({
           display: 'flex',
           height: '100%',
           transform: `translate3d(calc(${-safeIndex * 100}% + ${dragX}px), 0, 0)`,
-          transition: startX.current !== null ? 'none' : 'transform 320ms var(--lg-motion-ease)',
+          transition: isDragging || config.motion === 'instant' ? 'none' : 'transform 320ms var(--lg-motion-ease)',
         }}
       >
         {items.map((item) => (
@@ -525,9 +1251,9 @@ export function LGCarousel<T extends { id: string }>({
                   border: 'none',
                   padding: 0,
                   height: 6,
-                  width: i === index ? 18 : 6,
+                  width: i === safeIndex ? 18 : 6,
                   borderRadius: 999,
-                  background: i === index ? colors.accent : 'rgba(255,255,255,0.55)',
+                  background: i === safeIndex ? colors.accent : 'rgba(255,255,255,0.55)',
                   cursor: 'pointer',
                   transition: 'all 180ms ease',
                 }}
@@ -576,35 +1302,78 @@ export function LGDescriptions({ items, cols = 2 }: { items: ReadonlyArray<{ lab
   );
 }
 
-export function LGCollapse({ items }: { items: ReadonlyArray<{ id: string; title: string; content: React.ReactNode }> }) {
-  const [openID, setOpenID] = useState<string | null>(items[0]?.id ?? null);
+export function LGCollapse({
+  items,
+  open: controlledOpen,
+  defaultOpen,
+  onOpenChange,
+  className = '',
+  style,
+}: {
+  items: ReadonlyArray<{ id: string; title: string; content: React.ReactNode }>;
+  open?: string | null;
+  defaultOpen?: string | null;
+  onOpenChange?: (id: string | null) => void;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const { config } = useLGTheme();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState<string | null>(() =>
+    defaultOpen !== undefined ? defaultOpen : (items[0]?.id ?? null)
+  );
+  const isControlled = controlledOpen !== undefined;
+  const openID = isControlled ? controlledOpen : uncontrolledOpen;
+  const instant = config.motion === 'instant';
+
+  const toggle = (id: string) => {
+    const next = openID === id ? null : id;
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div className={className} style={{ display: 'flex', flexDirection: 'column', gap: 8, ...style }}>
       {items.map((it) => {
-        const open = openID === it.id;
+        const isOpen = openID === it.id;
         return (
-          <LGPanelGlass key={it.id} radius={12} padding={0}>
+          <LGPanelGlass key={it.id} radius={12} padding={0} style={{ overflow: 'hidden' }}>
             <button
               type="button"
-              className="lg-focusable"
-              onClick={() => setOpenID(open ? null : it.id)}
+              className="lg-collapse-trigger lg-focusable"
+              aria-expanded={isOpen}
+              onClick={() => toggle(it.id)}
               style={{
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
                 padding: '10px 14px',
-                border: 'none',
-                background: 'transparent',
-                cursor: 'pointer',
                 fontSize: 13,
                 fontWeight: 600,
               }}
             >
               <span>{it.title}</span>
-              <LGIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} style={{ color: 'var(--lg-fg-muted)' }} />
+              <LGIcon
+                name="chevronRight"
+                size={14}
+                style={{
+                  color: 'var(--lg-fg-muted)',
+                  flexShrink: 0,
+                  transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  transition: instant ? 'none' : 'transform 220ms var(--lg-motion-ease)',
+                }}
+              />
             </button>
-            {open && <div style={{ padding: '0 14px 12px', color: 'var(--lg-fg-muted)', fontSize: 12.5 }}>{it.content}</div>}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateRows: isOpen ? '1fr' : '0fr',
+                opacity: isOpen ? 1 : 0,
+                transition: instant ? 'none' : 'grid-template-rows 240ms var(--lg-motion-ease), opacity 200ms ease',
+              }}
+            >
+              <div style={{ overflow: 'hidden' }}>
+                <div style={{ padding: '0 14px 12px', color: 'var(--lg-fg-muted)', fontSize: 12.5, lineHeight: 1.55 }}>
+                  {it.content}
+                </div>
+              </div>
+            </div>
           </LGPanelGlass>
         );
       })}
@@ -615,30 +1384,72 @@ export function LGCollapse({ items }: { items: ReadonlyArray<{ id: string; title
 export function LGDisclosureCard({
   title,
   subtitle,
+  open: controlledOpen,
   defaultOpen = false,
+  onOpenChange,
+  className = '',
+  style,
   children,
 }: {
   title: string;
   subtitle?: string;
+  open?: boolean;
   defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  className?: string;
+  style?: React.CSSProperties;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const { config } = useLGTheme();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
+  const instant = config.motion === 'instant';
+
+  const toggle = () => {
+    const next = !isOpen;
+    if (!isControlled) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
+
   return (
-    <LGCard padding={0}>
+    <LGCard padding={0} className={className} style={{ overflow: 'hidden', ...style }}>
       <button
         type="button"
-        className="lg-focusable"
-        onClick={() => setOpen((o) => !o)}
-        style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
+        className="lg-collapse-trigger lg-focusable"
+        aria-expanded={isOpen}
+        onClick={toggle}
+        style={{
+          padding: '12px 16px',
+        }}
       >
         <div>
           <div style={{ fontSize: 13.5, fontWeight: 650 }}>{title}</div>
           {subtitle && <div className="lg-text-caption lg-muted">{subtitle}</div>}
         </div>
-        <LGIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        <LGIcon
+          name="chevronRight"
+          size={14}
+          style={{
+            color: 'var(--lg-fg-muted)',
+            flexShrink: 0,
+            transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+            transition: instant ? 'none' : 'transform 220ms var(--lg-motion-ease)',
+          }}
+        />
       </button>
-      {open && <div style={{ padding: '0 16px 14px' }}>{children}</div>}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateRows: isOpen ? '1fr' : '0fr',
+          opacity: isOpen ? 1 : 0,
+          transition: instant ? 'none' : 'grid-template-rows 240ms var(--lg-motion-ease), opacity 200ms ease',
+        }}
+      >
+        <div style={{ overflow: 'hidden' }}>
+          <div style={{ padding: '0 16px 14px' }}>{children}</div>
+        </div>
+      </div>
     </LGCard>
   );
 }
@@ -909,6 +1720,8 @@ export const LGTaskProgressCard = React.memo(function LGTaskProgressCard({
   tint,
   cornerRadius,
   footer,
+  className = '',
+  style,
 }: {
   title: string;
   icon?: string;
@@ -921,6 +1734,8 @@ export const LGTaskProgressCard = React.memo(function LGTaskProgressCard({
   tint?: string;
   cornerRadius?: number;
   footer?: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config } = useLGTheme();
   const overrides = useLGOverrides();
@@ -930,39 +1745,71 @@ export const LGTaskProgressCard = React.memo(function LGTaskProgressCard({
   const percentage = LGTaskProgressMath.percentage(current, total);
   const safeCur = Number.isFinite(current) ? Math.max(0, Math.floor(current)) : 0;
   const safeTotal = Number.isFinite(total) ? Math.max(0, Math.floor(total)) : 0;
+  const animateMotion = isActive && config.motion !== 'instant' && !prefersReducedMotion();
 
   return (
-    <LGCard padding="12px 14px" tint={isActive ? resolvedTint : undefined} style={{ borderRadius: resolvedRadius }}>
+    <LGCard
+      padding="12px 14px"
+      tint={isActive ? resolvedTint : undefined}
+      className={className}
+      style={{ borderRadius: resolvedRadius, ...style }}
+    >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-        <div className="lg-row" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="lg-row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }}>
           <LGIcon
-            name={icon ?? (isActive ? 'zap' : 'activity')}
+            name={icon ?? (isActive ? 'zap' : 'gauge')}
             size={14}
             style={{ color: isActive ? resolvedTint : colors.icon, flexShrink: 0 }}
           />
-          <span style={{ fontSize: 12.5, fontWeight: 650 }}>{title}</span>
+          <span
+            style={{
+              fontSize: 12.5,
+              fontWeight: 650,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              minWidth: 0,
+            }}
+          >
+            {title}
+          </span>
           {statusText && (
-            <span style={{ fontSize: 11, fontWeight: 500, color: isActive ? resolvedTint : 'var(--lg-fg-muted)' }}>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 550,
+                color: isActive ? resolvedTint : 'var(--lg-fg-muted)',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
               {statusText}
             </span>
           )}
           <span style={{ flex: 1 }} />
           <span
             className="lg-tabular"
-            style={{ fontSize: 22, fontWeight: 300, lineHeight: 1 }}
+            style={{ fontSize: 22, fontWeight: 550, lineHeight: 1, letterSpacing: '-0.02em', flexShrink: 0 }}
             aria-label={`${title} ${percentage}%`}
           >
-            {percentage}%
+            <LGRollingNumber value={percentage} decimals={0} suffix="%" duration={520} />
           </span>
         </div>
 
-        <div role="progressbar" aria-label={title} aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          role="progressbar"
+          aria-label={title}
+          aria-valuenow={percentage}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          style={{ position: 'relative', borderRadius: 999 }}
+        >
           <LGGradientProgressBar progress={fraction} tint={resolvedTint} />
         </div>
 
         <div className="lg-row lg-text-caption lg-tabular" style={{ gap: 8, alignItems: 'baseline' }}>
           <span className="lg-muted" style={{ flexShrink: 0 }}>
-            {safeCur} / {safeTotal}
+            <LGRollingNumber value={safeCur} decimals={0} duration={420} /> / {safeTotal}
           </span>
           {activeItemName && (
             <span
@@ -984,7 +1831,16 @@ export const LGTaskProgressCard = React.memo(function LGTaskProgressCard({
 
         {detail && (
           <div className="lg-row lg-text-caption lg-muted" style={{ gap: 5 }}>
-            <LGIcon name="refresh" size={11} style={{ color: resolvedTint, flexShrink: 0 }} />
+            <LGIcon
+              name="refresh"
+              size={11}
+              style={{
+                color: resolvedTint,
+                flexShrink: 0,
+                animation: animateMotion ? 'lg-spin 2.2s linear infinite' : undefined,
+                willChange: animateMotion ? 'transform' : undefined,
+              }}
+            />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{detail}</span>
           </div>
         )}

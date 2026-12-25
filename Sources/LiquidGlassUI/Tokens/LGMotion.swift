@@ -51,17 +51,24 @@ private struct LGAnimatedAppearModifier: ViewModifier {
 
 private struct LGPressBounceModifier: ViewModifier {
     let scale: CGFloat
-    @State private var pressed = false
+    @GestureState private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
 
     func body(content: Content) -> some View {
+        let animates = !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
         content
             .scaleEffect(pressed && !reduceMotion ? scale : 1)
-            .animation(reduceMotion ? nil : LGMotion.bouncy, value: pressed)
+            .animation(animates ? LGMotion.bouncy : nil, value: pressed)
             .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in pressed = true }
-                    .onEnded { _ in pressed = false }
+                LongPressGesture(minimumDuration: 60, maximumDistance: 8)
+                    .updating($pressed) { current, state, _ in
+                        let allowPress = MainActor.assumeIsolated { !LGFocusVisibilityModel.shared.pointerScrolling }
+                        if allowPress {
+                            state = current
+                        }
+                    }
             )
     }
 }
@@ -124,19 +131,27 @@ private struct LGShimmerModifier: ViewModifier {
 private struct LGParallaxCardModifier: ViewModifier {
     let maxTiltDegrees: Double
     @State private var tilt = CGSize.zero
+    @State private var viewSize = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
+                if abs(viewSize.width - newSize.width) > 1 || abs(viewSize.height - newSize.height) > 1 {
+                    viewSize = newSize
+                }
+            }
             .rotation3DEffect(.degrees(reduceMotion ? 0 : -Double(tilt.height) * maxTiltDegrees), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
             .rotation3DEffect(.degrees(reduceMotion ? 0 : Double(tilt.width) * maxTiltDegrees), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
             .onContinuousHover { phase in
                 guard !reduceMotion else { return }
                 switch phase {
                 case .active(let location):
-                    // Gently map normalized offset without needing an extra geometry reader.
-                    let nx = max(-1, min(1, (location.x - 100) / 140))
-                    let ny = max(-1, min(1, (location.y - 80) / 120))
+                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                    let halfW = max(1, (viewSize.width > 1 ? viewSize.width : 200) * 0.5)
+                    let halfH = max(1, (viewSize.height > 1 ? viewSize.height : 160) * 0.5)
+                    let nx = max(-1, min(1, (location.x - halfW) / halfW))
+                    let ny = max(-1, min(1, (location.y - halfH) / halfH))
                     withAnimation(.easeOut(duration: 0.12)) {
                         tilt = CGSize(width: nx, height: ny)
                     }
@@ -149,6 +164,24 @@ private struct LGParallaxCardModifier: ViewModifier {
     }
 }
 
+private struct LGFlipFaceModifier: ViewModifier, Animatable {
+    nonisolated var angle: Double
+    let isBack: Bool
+
+    nonisolated var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let visible = isBack ? (angle >= 90) : (angle < 90)
+        let faceAngle = isBack ? (angle - 180) : angle
+        content
+            .opacity(visible ? 1 : 0)
+            .rotation3DEffect(.degrees(faceAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+    }
+}
+
 /// Interactive 3D flip card transitioning smoothly between front and back content.
 public struct LGFlipCard<Front: View, Back: View>: View {
     @Binding public var isFlipped: Bool
@@ -156,6 +189,8 @@ public struct LGFlipCard<Front: View, Back: View>: View {
     @ViewBuilder public var back: () -> Back
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
 
     public init(
         isFlipped: Binding<Bool>,
@@ -167,20 +202,26 @@ public struct LGFlipCard<Front: View, Back: View>: View {
         self.back = back
     }
 
+    private var flipAnimation: Animation? {
+        let scale = overrides.resolvedAnimationScale()
+        guard !reduceMotion, config.motion != .instant, scale > 0 else { return nil }
+        let base = Animation.spring(response: 0.45, dampingFraction: 0.80)
+        return scale == 1 ? base : base.speed(1 / scale)
+    }
+
     public var body: some View {
+        let targetAngle: Double = isFlipped ? 180 : 0
         ZStack {
             front()
-                .opacity(isFlipped ? 0 : 1)
-                .rotation3DEffect(.degrees(isFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+                .modifier(LGFlipFaceModifier(angle: targetAngle, isBack: false))
                 .allowsHitTesting(!isFlipped)
                 .accessibilityHidden(isFlipped)
             back()
-                .opacity(isFlipped ? 1 : 0)
-                .rotation3DEffect(.degrees(isFlipped ? 0 : -180), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+                .modifier(LGFlipFaceModifier(angle: targetAngle, isBack: true))
                 .allowsHitTesting(isFlipped)
                 .accessibilityHidden(!isFlipped)
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.80), value: isFlipped)
+        .animation(flipAnimation, value: isFlipped)
     }
 }
 

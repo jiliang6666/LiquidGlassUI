@@ -1119,6 +1119,31 @@ public enum LGChartMath {
         if value < 0 { return "−\(formatAxisValue(abs(value)))" }
         return "0"
     }
+
+    /// Computes an O(N) 64-bit FNV-1a checksum over all finite `Double` bit patterns
+    /// (canonicalizing `-0.0` to `+0.0`) so any element mutation accurately invalidates cached statistics.
+    public static func dataChecksum(_ values: [Double]) -> UInt64 {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+        var finiteCount: UInt64 = 0
+        for value in values where value.isFinite {
+            finiteCount &+= 1
+            let canonical = value == 0 ? 0.0 : value
+            var bits = canonical.bitPattern
+            for _ in 0..<8 {
+                hash ^= (bits & 0xFF)
+                hash &*= prime
+                bits >>= 8
+            }
+        }
+        var counts = UInt64(bitPattern: Int64(values.count)) ^ (finiteCount &<< 32)
+        for _ in 0..<8 {
+            hash ^= (counts & 0xFF)
+            hash &*= prime
+            counts >>= 8
+        }
+        return hash
+    }
 }
 
 // MARK: - Multi-Chart Synchronization
@@ -1477,11 +1502,16 @@ public struct LGChartHeader<Trailing: View>: View {
 
                 // Fixed-height single-line KPI readout slot: never shifts page layout when hovering/selecting.
                 if reservesMetricSlot || metricText != nil {
+                    let allowsMetricTransition = !reduceMotion && config.motion != .instant && scale > 0
+                    let metricAnimation: Animation? = allowsMetricTransition
+                        ? LGMotion.easeOut(overrides.scaledDuration(0.16))
+                        : nil
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(metricText ?? "—")
                             .font(.system(size: config.scaledFont(17), weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(metricText == nil ? .secondary : .primary)
-                            .contentTransition(reduceMotion ? .identity : .numericText())
+                            .contentTransition(allowsMetricTransition ? .numericText() : .identity)
+                            .animation(metricAnimation, value: metricText)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                         if let metricCaption, !metricCaption.isEmpty {
@@ -2075,20 +2105,27 @@ struct LGChartYAxisLabels: View {
     var body: some View {
         if position != .hidden {
             let span = max(0.0001, scale.maxValue - scale.minValue)
-            GeometryReader { geo in
+            let width: CGFloat = 40
+            let labelHeight = max(12, config.scaledFont(12))
+            let halfLabel = labelHeight * 0.5
+            let textAlignment: Alignment = position == .trailing ? .leading : .trailing
+            let stackAlignment: Alignment = position == .trailing ? .topLeading : .topTrailing
+
+            ZStack(alignment: stackAlignment) {
                 ForEach(Array(scale.ticks.enumerated()), id: \.offset) { _, tick in
-                    let y = geo.size.height * (1 - CGFloat((tick - scale.minValue) / span))
+                    let rawY = height * (1 - CGFloat((tick - scale.minValue) / span))
+                    let yOffset = min(max(0, rawY - halfLabel), max(0, height - labelHeight))
                     let text = formatter?(tick) ?? LGChartMath.formatAxisValue(tick)
                     Text(text)
                         .font(.system(size: config.scaledFont(9.5), design: config.fontDesign).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .fixedSize()
-                        .frame(width: geo.size.width, alignment: position == .trailing ? .leading : .trailing)
-                        .position(x: geo.size.width * 0.5, y: min(max(6, y), max(6, geo.size.height - 6)))
+                        .frame(width: width, height: labelHeight, alignment: textAlignment)
+                        .offset(y: yOffset)
                 }
             }
-            .frame(width: 40, height: height)
+            .frame(width: width, height: height, alignment: stackAlignment)
             .accessibilityHidden(true)
         }
     }
@@ -2346,52 +2383,56 @@ struct LGChartKeyboardNavModifier: ViewModifier {
     let onIndexChange: ((Int?) -> Void)?
     let onVerticalStep: ((Int) -> Void)?
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .focusable()
-            .focusEffectDisabled()
-            .onKeyPress(keys: [.leftArrow, .rightArrow, .home, .end, .upArrow, .downArrow, .escape]) { press in
-                guard itemCount > 0 else { return .ignored }
-                switch press.key {
-                case .leftArrow:
-                    let next = LGChartMath.stepIndex(current: activeIndex, delta: -1, count: itemCount)
-                    activeIndex = next
-                    onIndexChange?(next)
-                    return .handled
-                case .rightArrow:
-                    let next = LGChartMath.stepIndex(current: activeIndex, delta: 1, count: itemCount)
-                    activeIndex = next
-                    onIndexChange?(next)
-                    return .handled
-                case .home:
-                    activeIndex = 0
-                    onIndexChange?(0)
-                    return .handled
-                case .end:
-                    let last = max(0, itemCount - 1)
-                    activeIndex = last
-                    onIndexChange?(last)
-                    return .handled
-                case .upArrow:
-                    if let onVerticalStep {
-                        onVerticalStep(-1)
+        if itemCount > 0 {
+            content
+                .focusable()
+                .focusEffectDisabled()
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .home, .end, .upArrow, .downArrow, .escape]) { press in
+                    switch press.key {
+                    case .leftArrow:
+                        let next = LGChartMath.stepIndex(current: activeIndex, delta: -1, count: itemCount)
+                        activeIndex = next
+                        onIndexChange?(next)
                         return .handled
-                    }
-                    return .ignored
-                case .downArrow:
-                    if let onVerticalStep {
-                        onVerticalStep(1)
+                    case .rightArrow:
+                        let next = LGChartMath.stepIndex(current: activeIndex, delta: 1, count: itemCount)
+                        activeIndex = next
+                        onIndexChange?(next)
                         return .handled
+                    case .home:
+                        activeIndex = 0
+                        onIndexChange?(0)
+                        return .handled
+                    case .end:
+                        let last = max(0, itemCount - 1)
+                        activeIndex = last
+                        onIndexChange?(last)
+                        return .handled
+                    case .upArrow:
+                        if let onVerticalStep {
+                            onVerticalStep(-1)
+                            return .handled
+                        }
+                        return .ignored
+                    case .downArrow:
+                        if let onVerticalStep {
+                            onVerticalStep(1)
+                            return .handled
+                        }
+                        return .ignored
+                    case .escape:
+                        activeIndex = nil
+                        onIndexChange?(nil)
+                        return .handled
+                    default:
+                        return .ignored
                     }
-                    return .ignored
-                case .escape:
-                    activeIndex = nil
-                    onIndexChange?(nil)
-                    return .handled
-                default:
-                    return .ignored
                 }
-            }
+        } else {
+            content
+        }
     }
 }
 
@@ -2408,5 +2449,84 @@ extension View {
             onIndexChange: onIndexChange,
             onVerticalStep: onVerticalStep
         ))
+    }
+
+    /// Scroll-safe plot scrubbing gesture that never traps vertical `ScrollView` flicks.
+    func lgChartScrubGesture(
+        onScrub: @escaping (CGPoint) -> Void,
+        onEnd: @escaping () -> Void
+    ) -> some View {
+        modifier(LGChartScrubGestureModifier(onScrub: onScrub, onEnd: onEnd))
+    }
+}
+
+/// Shared chart motion helper honoring `reduceMotion`, `LGComponentConfig.motion`, and `LGComponentOverrides.animationScale`.
+enum LGChartMotion {
+    static func transition(
+        base: Double = 0.16,
+        config: LGComponentConfig,
+        overrides: LGComponentOverrides,
+        reduceMotion: Bool
+    ) -> Animation? {
+        let scale = overrides.resolvedAnimationScale()
+        guard !reduceMotion, config.motion != .instant, scale > 0 else { return nil }
+        return LGMotion.easeOut(overrides.scaledDuration(base))
+    }
+
+    static func spring(
+        base: Double = 0.22,
+        config: LGComponentConfig,
+        overrides: LGComponentOverrides,
+        reduceMotion: Bool
+    ) -> Animation? {
+        let scale = overrides.resolvedAnimationScale()
+        guard !reduceMotion, config.motion != .instant, scale > 0 else { return nil }
+        return LGMotion.springy(overrides.scaledDuration(base))
+    }
+}
+
+/// Scroll-friendly scrub gesture:
+/// - macOS: pointer hover already handles immediate scrubbing; click-drag requires 8pt horizontal intent so vertical scrolls stay unblocked.
+/// - iOS/iPadOS: brief 120ms long-press sequenced before drag lets vertical `ScrollView` flicks pass through unimpeded.
+struct LGChartScrubGestureModifier: ViewModifier {
+    let onScrub: (CGPoint) -> Void
+    let onEnd: () -> Void
+
+    #if os(macOS)
+    @State private var isHorizontalScrubActive = false
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { drag in
+                    if !isHorizontalScrubActive {
+                        guard abs(drag.translation.width) >= abs(drag.translation.height) else { return }
+                        isHorizontalScrubActive = true
+                    }
+                    onScrub(drag.location)
+                }
+                .onEnded { _ in
+                    if isHorizontalScrubActive {
+                        isHorizontalScrubActive = false
+                        onEnd()
+                    }
+                }
+        )
+        #else
+        content.gesture(
+            LongPressGesture(minimumDuration: 0.12)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .onChanged { value in
+                    if case .second(true, let drag?) = value {
+                        onScrub(drag.location)
+                    }
+                }
+                .onEnded { _ in
+                    onEnd()
+                }
+        )
+        #endif
     }
 }

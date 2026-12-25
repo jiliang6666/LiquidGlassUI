@@ -1,9 +1,15 @@
-import { useRef, useState } from 'react';
-import { useClickOutsideAndEscape } from '../core/hooks.ts';
+import React, { useRef, useState } from 'react';
+import { useClickOutsideAndEscape, usePresence } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { LGCalendarMath } from '../core/math.ts';
-import { scaledRadius } from '../core/spec.ts';
-import { useLGTheme } from '../core/theme.tsx';
+import {
+  LGControlMetrics,
+  resolveControlHeight,
+  resolveCornerRadius,
+  scaledRadius,
+  type LGControlSize,
+} from '../core/spec.ts';
+import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGPanelGlass } from '../surfaces/Surfaces.tsx';
 import { LGButton, LGIconButton } from './Buttons.tsx';
 import { LGSearchField } from './Inputs.tsx';
@@ -19,6 +25,9 @@ export function LGCalendar({
   year,
   month0,
   onMonthChange,
+  tint,
+  className = '',
+  style,
 }: {
   value?: Date;
   rangeStart?: Date | null;
@@ -27,8 +36,13 @@ export function LGCalendar({
   year?: number;
   month0?: number;
   onMonthChange?: (y: number, m0: number) => void;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const initial = value ?? rangeStart ?? new Date();
   const [innerY, setInnerY] = useState(initial.getFullYear());
   const [innerM, setInnerM] = useState(initial.getMonth());
@@ -46,7 +60,15 @@ export function LGCalendar({
 
   const cells = LGCalendarMath.monthGrid(curY, curM);
   return (
-    <div style={{ width: 244, userSelect: 'none' }}>
+    <div
+      className={className}
+      style={{
+        width: 244,
+        userSelect: 'none',
+        ...({ '--lg-cal-tint': resolvedTint } as React.CSSProperties),
+        ...style,
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <LGIconButton icon="chevronLeft" label="上个月" tooltip="" size={26} onClick={() => setYM(curY, curM - 1)} />
         <span className="lg-tabular" style={{ fontSize: 13.5, fontWeight: 650 }}>
@@ -67,32 +89,24 @@ export function LGCalendar({
           const isSingle = value && LGCalendarMath.sameDay(cell, value);
           const isStart = rangeStart && LGCalendarMath.sameDay(cell, rangeStart);
           const isEnd = rangeEnd && LGCalendarMath.sameDay(cell, rangeEnd);
-          const inRange =
+          const inRange = Boolean(
             rangeStart &&
             rangeEnd &&
             cell.getTime() > Math.min(rangeStart.getTime(), rangeEnd.getTime()) &&
-            cell.getTime() < Math.max(rangeStart.getTime(), rangeEnd.getTime());
+            cell.getTime() < Math.max(rangeStart.getTime(), rangeEnd.getTime())
+          );
           const selected = Boolean(isSingle || isStart || isEnd);
           return (
             <button
               key={idx}
               type="button"
               onClick={() => onSelectDate(cell)}
-              className="lg-focusable lg-tabular"
+              className="lg-calendar-day lg-focusable lg-tabular"
+              data-selected={selected ? 'true' : 'false'}
+              data-in-range={inRange ? 'true' : 'false'}
               style={{
-                height: 30,
-                border: 'none',
                 borderRadius: selected ? 999 : inRange ? 6 : 8,
-                cursor: 'pointer',
-                fontSize: 12.5,
                 fontWeight: selected ? 650 : 450,
-                background: selected
-                  ? colors.accent
-                  : inRange
-                    ? `color-mix(in srgb, ${colors.accent} 18%, transparent)`
-                    : 'transparent',
-                color: selected ? '#FFFFFF' : 'var(--lg-fg)',
-                transition: 'background 120ms ease',
               }}
             >
               {cell.getDate()}
@@ -108,12 +122,28 @@ export function LGDatePicker({
   value,
   onChange,
   showTime = true,
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   value: Date;
   onChange: (next: Date) => void;
   showTime?: boolean;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
   const label = showTime
@@ -121,26 +151,30 @@ export function LGDatePicker({
     : LGCalendarMath.formatDate(value);
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', display: 'inline-block', ...style }}>
       <button
         type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="lg-input-shell lg-input-focus lg-tabular"
         data-focused={open ? 'true' : 'false'}
-        style={{ height: 32, minWidth: 168, cursor: 'pointer', justifyContent: 'space-between' }}
+        style={{ height: h, minWidth: 168, borderRadius: r, cursor: 'pointer', justifyContent: 'space-between', fontSize: metrics.fontSize * config.fontScale }}
       >
         <span className="lg-row" style={{ gap: 6 }}>
           <LGIcon name="calendar" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
           <span>{label}</span>
         </span>
       </button>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 80, borderRadius: 16, padding: 14, maxWidth: 'calc(100vw - 32px)', overflowX: 'auto' }}
         >
           <LGCalendar
             value={value}
+            tint={resolvedTint}
             onSelectDate={(d) => {
               const next = new Date(d);
               next.setHours(value.getHours(), value.getMinutes());
@@ -155,9 +189,10 @@ export function LGDatePicker({
                 max={23}
                 unit="h"
                 height={28}
-                onChange={(h) => {
+                tint={resolvedTint}
+                onChange={(hr) => {
                   const next = new Date(value);
-                  next.setHours(h);
+                  next.setHours(hr);
                   onChange(next);
                 }}
               />
@@ -168,6 +203,7 @@ export function LGDatePicker({
                 max={59}
                 unit="m"
                 height={28}
+                tint={resolvedTint}
                 onChange={(m) => {
                   const next = new Date(value);
                   next.setMinutes(m);
@@ -177,7 +213,7 @@ export function LGDatePicker({
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-            <LGButton size="small" kind="prominent" onClick={() => setOpen(false)}>确定</LGButton>
+            <LGButton size="small" kind="prominent" tint={resolvedTint} onClick={() => setOpen(false)}>确定</LGButton>
           </div>
         </div>
       )}
@@ -193,11 +229,27 @@ export interface LGDateRangeValue {
 export function LGDateRangePicker({
   value,
   onChange,
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   value: LGDateRangeValue;
   onChange: (next: LGDateRangeValue) => void;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const [pickingEnd, setPickingEnd] = useState(false);
   const [baseY, setBaseY] = useState(value.start.getFullYear());
   const [baseM, setBaseM] = useState(value.start.getMonth());
@@ -227,22 +279,25 @@ export function LGDateRangePicker({
   };
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', display: 'inline-block', ...style }}>
       <button
         type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="lg-input-shell lg-input-focus lg-tabular"
         data-focused={open ? 'true' : 'false'}
-        style={{ height: 32, minWidth: 224, cursor: 'pointer' }}
+        style={{ height: h, minWidth: 224, borderRadius: r, cursor: 'pointer', fontSize: metrics.fontSize * config.fontScale }}
       >
         <LGIcon name="calendar" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
         <span>{LGCalendarMath.formatDate(value.start)}</span>
         <span className="lg-subtle">→</span>
         <span>{LGCalendarMath.formatDate(value.end)}</span>
       </button>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 80, borderRadius: 18, padding: 14, maxWidth: 'calc(100vw - 32px)', overflowX: 'auto' }}
         >
           <div className="lg-row-wrap" style={{ marginBottom: 12, gap: 6 }}>
@@ -254,6 +309,7 @@ export function LGDateRangePicker({
             <LGCalendar
               year={baseY}
               month0={baseM}
+              tint={resolvedTint}
               onMonthChange={(y, m) => { setBaseY(y); setBaseM(m); }}
               rangeStart={value.start}
               rangeEnd={value.end}
@@ -262,6 +318,7 @@ export function LGDateRangePicker({
             <LGCalendar
               year={nextMonthDate.getFullYear()}
               month0={nextMonthDate.getMonth()}
+              tint={resolvedTint}
               onMonthChange={(y, m) => {
                 const prev = new Date(y, m - 1, 1);
                 setBaseY(prev.getFullYear());
@@ -273,7 +330,7 @@ export function LGDateRangePicker({
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <LGButton size="small" kind="prominent" onClick={() => setOpen(false)}>应用区间</LGButton>
+            <LGButton size="small" kind="prominent" tint={resolvedTint} onClick={() => setOpen(false)}>应用区间</LGButton>
           </div>
         </div>
       )}
@@ -383,14 +440,14 @@ export function LGTransfer({
         <span className="lg-text-caption lg-subtle lg-tabular">{list.length}</span>
       </div>
       <LGSearchField value={query} onChange={setQuery} placeholder="筛选…" compact style={{ marginBottom: 8 }} />
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, height: 150, overflowY: 'auto' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 150, minHeight: 96, overflowY: 'auto' }}>
         {list.map((it) => {
           const on = selected.includes(it.id);
           return (
             <button
               key={it.id}
               type="button"
-              className="lg-sidebar-item"
+              className="lg-sidebar-item lg-focusable"
               data-selected={on ? 'true' : 'false'}
               onClick={() => setSelected(on ? selected.filter((id) => id !== it.id) : [...selected, it.id])}
             >

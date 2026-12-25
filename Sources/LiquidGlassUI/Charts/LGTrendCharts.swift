@@ -64,6 +64,7 @@ public struct LGLineChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartSyncGroup) private var syncGroup
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -130,7 +131,7 @@ public struct LGLineChart: View {
     private func styleFor(_ idx: Int, _ item: LGLineSeries) -> LGChartSeriesStyle {
         LGChartSeriesStyle.resolved(
             at: idx,
-            overrideColor: item.color,
+            overrideColor: item.color ?? (idx == 0 ? overrides.tint : nil),
             overrideDash: item.dash,
             overrideSymbol: item.symbol,
             scheme: scheme,
@@ -207,7 +208,7 @@ public struct LGLineChart: View {
                     idx < labels.count ? labels[idx] : "#\(idx + 1)"
                 }
                 LGChartLegendStrip(entries: entries, trailingHint: hint) { toggledID in
-                    withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.16)) {
+                    withAnimation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                         if hiddenSeriesIDs.contains(toggledID) {
                             hiddenSeriesIDs.remove(toggledID)
                         } else if visibleSeries.count > 1 {
@@ -323,7 +324,7 @@ public struct LGLineChart: View {
                                         LGChartCanvasDraw.drawGlassCrosshair(
                                             x: x,
                                             height: canvasSize.height,
-                                            accent: theme.accent,
+                                            accent: overrides.resolvedTint(fallback: theme.accent),
                                             scheme: scheme,
                                             style: effectiveChartStyle,
                                             in: &ctx
@@ -356,19 +357,19 @@ public struct LGLineChart: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let location):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     updateHover(LGChartMath.nearestIndex(forX: location.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
                                 case .ended:
                                     updateHover(nil, maxPoints: maxPoints)
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        updateHover(LGChartMath.nearestIndex(forX: drag.location.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
-                                    }
-                                    .onEnded { _ in
-                                        updateHover(nil, maxPoints: maxPoints)
-                                    }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    updateHover(LGChartMath.nearestIndex(forX: location.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
+                                },
+                                onEnd: {
+                                    updateHover(nil, maxPoints: maxPoints)
+                                }
                             )
                         }
                         .frame(height: plotHeight)
@@ -491,6 +492,7 @@ public struct LGAreaChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartSyncGroup) private var syncGroup
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -550,7 +552,7 @@ public struct LGAreaChart: View {
     private func styleFor(_ idx: Int, _ item: LGAreaSeries) -> LGChartSeriesStyle {
         LGChartSeriesStyle.resolved(
             at: idx,
-            overrideColor: item.color,
+            overrideColor: item.color ?? (idx == 0 ? overrides.tint : nil),
             overrideSymbol: item.symbol,
             scheme: scheme,
             theme: theme,
@@ -644,7 +646,7 @@ public struct LGAreaChart: View {
                     entries: entries,
                     trailingHint: clampedActive.map { $0 < labels.count ? labels[$0] : "#\($0 + 1)" }
                 ) { toggledID in
-                    withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.16)) {
+                    withAnimation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                         if hiddenSeriesIDs.contains(toggledID) {
                             hiddenSeriesIDs.remove(toggledID)
                         } else if visibleSeries.count > 1 {
@@ -705,7 +707,7 @@ public struct LGAreaChart: View {
                                         )
                                         if loPts.count == hiPts.count {
                                             let band = LGChartMath.bandPath(upper: hiPts, lower: loPts, style: curve)
-                                            let tint = rangeBand.color ?? theme.accent
+                                            let tint = rangeBand.color ?? overrides.resolvedTint(fallback: theme.accent)
                                             ctx.fill(band, with: .color(tint.opacity(scheme == .dark ? 0.18 : 0.14)))
                                         }
                                     }
@@ -794,7 +796,7 @@ public struct LGAreaChart: View {
                                         LGChartCanvasDraw.drawGlassCrosshair(
                                             x: x,
                                             height: canvasSize.height,
-                                            accent: theme.accent,
+                                            accent: overrides.resolvedTint(fallback: theme.accent),
                                             scheme: scheme,
                                             style: effectiveChartStyle,
                                             in: &ctx
@@ -826,19 +828,19 @@ public struct LGAreaChart: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     updateHover(LGChartMath.nearestIndex(forX: loc.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
                                 case .ended:
                                     updateHover(nil, maxPoints: maxPoints)
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        updateHover(LGChartMath.nearestIndex(forX: drag.location.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
-                                    }
-                                    .onEnded { _ in
-                                        updateHover(nil, maxPoints: maxPoints)
-                                    }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    updateHover(LGChartMath.nearestIndex(forX: location.x, in: size.width, count: maxPoints), maxPoints: maxPoints)
+                                },
+                                onEnd: {
+                                    updateHover(nil, maxPoints: maxPoints)
+                                }
                             )
                         }
                         .frame(height: plotHeight)
@@ -890,6 +892,7 @@ public struct LGSparkline: View {
     @State private var hoveredIndex: Int?
 
     @Environment(\.lgThemeTokens) private var theme
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var effectiveChartStyle: LGChartStyle {
@@ -922,7 +925,7 @@ public struct LGSparkline: View {
     }
 
     public var body: some View {
-        let color = tint ?? theme.accent
+        let color = overrides.resolvedTint(explicit: tint, fallback: theme.accent)
         let finite = values.map { $0.isFinite ? $0 : 0 }
         let minVal = min(finite.min() ?? 0, baseline ?? (finite.min() ?? 0))
         let maxVal = max(finite.max() ?? 1, baseline ?? (finite.max() ?? 1))
@@ -930,19 +933,23 @@ public struct LGSparkline: View {
 
         GeometryReader { geo in
             let size = geo.size
-            let insetY: CGFloat = 3
+            let hasMarkers = highlightsLast || showsMinMaxMarkers || interactive
+            let insetX: CGFloat = (variant != .bar && hasMarkers) ? 5.5 : 0
+            let insetY: CGFloat = hasMarkers ? 5.5 : 3
+            let outerUsableW = max(1, size.width - insetX * 2)
             let usableHeight = max(1, size.height - insetY * 2)
             let span = max(0.0001, maxVal - minVal)
 
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, canvasSize in
                     guard !finite.isEmpty else { return }
+                    let usableWidth = max(1, canvasSize.width - insetX * 2)
 
                     if let baseline, baseline.isFinite {
                         let y = insetY + usableHeight * (1 - CGFloat((baseline - minVal) / span))
                         var basePath = Path()
-                        basePath.move(to: CGPoint(x: 0, y: y))
-                        basePath.addLine(to: CGPoint(x: canvasSize.width, y: y))
+                        basePath.move(to: CGPoint(x: insetX, y: y))
+                        basePath.addLine(to: CGPoint(x: insetX + usableWidth, y: y))
                         ctx.stroke(
                             basePath,
                             with: .color(theme.border.opacity(0.6)),
@@ -976,7 +983,7 @@ public struct LGSparkline: View {
                         }
                     } else if finite.count >= 2 {
                         let points: [CGPoint] = finite.enumerated().map { idx, val in
-                            let x = canvasSize.width * CGFloat(idx) / CGFloat(finite.count - 1)
+                            let x = insetX + usableWidth * CGFloat(idx) / CGFloat(finite.count - 1)
                             let y = insetY + usableHeight * (1 - CGFloat((val - minVal) / span))
                             return CGPoint(x: x, y: y)
                         }
@@ -1027,8 +1034,8 @@ public struct LGSparkline: View {
                 }
 
                 if interactive, let hoveredIndex, hoveredIndex < finite.count {
-                    let x = finite.count > 1
-                        ? size.width * CGFloat(hoveredIndex) / CGFloat(finite.count - 1)
+                    let x: CGFloat = finite.count > 1
+                        ? insetX + outerUsableW * CGFloat(hoveredIndex) / CGFloat(finite.count - 1)
                         : size.width * 0.5
                     Text(LGChartMath.formatAxisValue(finite[hoveredIndex]))
                         .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
@@ -1045,7 +1052,8 @@ public struct LGSparkline: View {
                 guard interactive else { return }
                 switch phase {
                 case .active(let loc):
-                    let next = LGChartMath.nearestIndex(forX: loc.x, in: size.width, count: finite.count)
+                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                    let next = LGChartMath.nearestIndex(forX: loc.x - insetX, in: outerUsableW, count: finite.count)
                     if hoveredIndex != next { hoveredIndex = next }
                 case .ended:
                     if hoveredIndex != nil { hoveredIndex = nil }
@@ -1144,6 +1152,7 @@ public struct LGComposedChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartSyncGroup) private var syncGroup
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1199,7 +1208,7 @@ public struct LGComposedChart: View {
     private func styleFor(_ idx: Int, _ item: LGComposedSeries) -> LGChartSeriesStyle {
         LGChartSeriesStyle.resolved(
             at: idx,
-            overrideColor: item.color,
+            overrideColor: item.color ?? (idx == 0 ? overrides.tint : nil),
             overrideDash: item.dash,
             overrideSymbol: item.symbol,
             scheme: scheme,
@@ -1283,7 +1292,7 @@ public struct LGComposedChart: View {
                     entries: entries,
                     trailingHint: clampedActive.map { $0 < labels.count ? labels[$0] : "#\($0 + 1)" }
                 ) { toggledID in
-                    withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.16)) {
+                    withAnimation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                         if hiddenSeriesIDs.contains(toggledID) {
                             hiddenSeriesIDs.remove(toggledID)
                         } else if visibleSeries.count > 1 {
@@ -1446,7 +1455,7 @@ public struct LGComposedChart: View {
                                         LGChartCanvasDraw.drawGlassCrosshair(
                                             x: x,
                                             height: canvasSize.height,
-                                            accent: theme.accent,
+                                            accent: overrides.resolvedTint(fallback: theme.accent),
                                             scheme: scheme,
                                             style: effectiveChartStyle,
                                             in: &ctx
@@ -1476,19 +1485,19 @@ public struct LGComposedChart: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     updateHover(LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: slotCount), count: slotCount)
                                 case .ended:
                                     updateHover(nil, count: slotCount)
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        updateHover(LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: slotCount), count: slotCount)
-                                    }
-                                    .onEnded { _ in
-                                        updateHover(nil, count: slotCount)
-                                    }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    updateHover(LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: slotCount), count: slotCount)
+                                },
+                                onEnd: {
+                                    updateHover(nil, count: slotCount)
+                                }
                             )
                         }
                         .frame(height: plotHeight)

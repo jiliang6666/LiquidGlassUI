@@ -189,10 +189,13 @@ private struct LGSearchFieldSurface: ViewModifier {
     let active: Bool
     let cornerRadiusOverride: CGFloat?
     let tint: Color?
+    @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
@@ -212,12 +215,38 @@ private struct LGSearchFieldSurface: ViewModifier {
             )
             let resolvedAccent = tint ?? overrides.tint
             let hasRadiusOverride = cornerRadiusOverride != nil || overrides.cornerRadius != nil
+            let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+            let isHovered = hovered && isEnabled
+            let animatesHover = !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+            let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
+            let hoveredContent = content.background {
+                if isHovered {
+                    shape
+                        .fill(
+                            resolvedAccent?.opacity(scheme == .dark ? 0.14 : 0.08)
+                                ?? theme.selectionFill.opacity(0.45)
+                        )
+                        .allowsHitTesting(false)
+                }
+            }
             Group {
                 if hasRadiusOverride {
-                    content.background { compactSubtleBackground(radius: effectiveRadius) }
+                    hoveredContent.background { compactSubtleBackground(radius: effectiveRadius) }
                 } else {
-                    content.lgSubtleFill(radius: style.cornerRadius)
+                    hoveredContent.lgSubtleFill(radius: style.cornerRadius)
                 }
+            }
+            .overlay {
+                shape
+                    .strokeBorder(
+                        isHovered
+                            ? (usesGlass
+                                ? (resolvedAccent ?? theme.accent).opacity(scheme == .dark ? 0.36 : 0.24)
+                                : (resolvedAccent?.opacity(0.60) ?? theme.selectionStroke))
+                            : .clear,
+                        lineWidth: config.borderWidth(usesGlass ? 0.65 : 0.75)
+                    )
+                    .allowsHitTesting(false)
             }
             .lgInputFocusRing(
                 cornerRadius: effectiveRadius,
@@ -225,6 +254,8 @@ private struct LGSearchFieldSurface: ViewModifier {
                 isFocused: active,
                 tint: resolvedAccent
             )
+            .onHover { hovered = $0 }
+            .animation(animatesHover ? LG.Motion.hover : nil, value: isHovered)
         }
     }
 

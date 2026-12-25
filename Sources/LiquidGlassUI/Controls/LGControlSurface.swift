@@ -12,6 +12,7 @@ private struct LGControlSurfaceModifier: ViewModifier {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
@@ -20,25 +21,30 @@ private struct LGControlSurfaceModifier: ViewModifier {
         let effectiveRadius = overrides.resolvedCornerRadius(explicit: cornerRadiusOverride, base: cornerRadius, config: config)
         let resolvedAccent = tint ?? overrides.tint
         let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
+        let isHovered = hovered && enabled
+        let animatesHover = !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
         content
-            .background(
-                usesGlass
-                    ? (scheme == .dark
-                        ? theme.windowBase.opacity(0.44 - 0.22 * t)
-                        : Color.white.opacity(0.46 - 0.24 * t))
-                    : theme.windowBase.opacity(reduceTransparency ? 1 : (0.90 - 0.40 * t)),
-                in: shape
-            )
-            .background(
-                hovered && enabled
-                    ? (resolvedAccent?.opacity(scheme == .dark ? 0.16 : 0.10) ?? theme.selectionFill)
-                    : .clear,
-                in: shape
-            )
+            .background {
+                ZStack {
+                    shape.fill(
+                        usesGlass
+                            ? (scheme == .dark
+                                ? theme.windowBase.opacity(0.44 - 0.22 * t)
+                                : Color.white.opacity(0.46 - 0.24 * t))
+                            : theme.windowBase.opacity(reduceTransparency ? 1 : (0.90 - 0.40 * t))
+                    )
+                    if isHovered {
+                        shape.fill(
+                            resolvedAccent?.opacity(scheme == .dark ? 0.14 : 0.08)
+                                ?? theme.selectionFill.opacity(0.45)
+                        )
+                    }
+                }
+            }
             .overlay {
                 shape
                     .strokeBorder(
-                        hovered && enabled
+                        isHovered
                             ? (usesGlass
                                 ? (resolvedAccent ?? theme.accent).opacity(scheme == .dark ? 0.36 : 0.24)
                                 : (resolvedAccent?.opacity(0.60) ?? theme.selectionStroke))
@@ -54,6 +60,7 @@ private struct LGControlSurfaceModifier: ViewModifier {
                 tint: resolvedAccent
             )
             .onHover { hovered = $0 }
+            .animation(animatesHover ? LG.Motion.hover : nil, value: isHovered)
     }
 }
 

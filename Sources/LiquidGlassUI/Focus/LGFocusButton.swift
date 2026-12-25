@@ -40,16 +40,33 @@ private struct LGFocusChromeStyle: ButtonStyle {
     let focusVisible: Bool
     let liftsOnHover: Bool
     let parentHandlesFeedback: Bool
+    let showsHoverFill: Bool?
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    private var effectiveTint: Color? {
+        tint ?? overrides.tint
+    }
+
+    private var effectiveSize: LGButtonSize {
+        guard size == .regular, let overrideSize = overrides.controlSize else { return size }
+        switch overrideSize {
+        case .small: return .small
+        case .regular: return .regular
+        case .large: return .large
+        }
+    }
+
     private func resolvedCorner(_ base: CGFloat) -> CGFloat {
-        scalesCornerRadius ? config.scaledRadius(base) : max(0, base)
+        guard scalesCornerRadius else { return max(0, base) }
+        if base >= 900 { return base }
+        return overrides.resolvedCornerRadius(base: base, config: config)
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -61,6 +78,8 @@ private struct LGFocusChromeStyle: ButtonStyle {
             focused: focused,
             focusVisible: focusVisible
         )
+        let paintsOwnSurfaceHover = customStyle == nil && chrome == nil && (kind == .bordered || kind == .prominent)
+        let resolvedShowsHoverFill = showsHoverFill ?? !paintsOwnSurfaceHover
         content(configuration: configuration)
             .modifier(
                 LGInteractionFeedback(
@@ -69,7 +88,9 @@ private struct LGFocusChromeStyle: ButtonStyle {
                     cornerRadius: resolvedRadius,
                     lineWidth: config.borderWidth(lineWidth),
                     liftsOnHover: liftsOnHover,
-                    parentHandlesFeedback: parentHandlesFeedback
+                    parentHandlesFeedback: parentHandlesFeedback,
+                    showsHoverFill: resolvedShowsHoverFill,
+                    tint: effectiveTint
                 )
             )
     }
@@ -107,9 +128,14 @@ private struct LGFocusChromeStyle: ButtonStyle {
         let pressed = configuration.isPressed && enabled
         let isHovered = hovered && enabled
         let radius = resolvedCorner(cornerRadius)
-        let hPad = config.scaledSpace(size.horizontalPadding)
-        let vPad = config.scaledSpace(size.verticalPadding)
-        let animatePress = pressed && !reduceMotion && config.motion != .instant
+        let resolvedSize = effectiveSize
+        let resolvedTint = effectiveTint
+        let hPad = config.scaledSpace(resolvedSize.horizontalPadding)
+        let vPad = config.scaledSpace(resolvedSize.verticalPadding)
+        let overrideHeight: CGFloat? = overrides.controlHeight.map {
+            overrides.resolvedControlHeight(explicit: $0, fallback: 28)
+        }
+        let animatePress = pressed && !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
         Group {
             switch kind {
             case .plain:
@@ -123,12 +149,13 @@ private struct LGFocusChromeStyle: ButtonStyle {
             case .bordered:
                 configuration.label
                     .padding(.horizontal, hPad)
-                    .padding(.vertical, vPad)
+                    .padding(.vertical, overrideHeight == nil ? vPad : 0)
+                    .frame(minHeight: overrideHeight)
                     .background {
                         LGButtonGlassSurface(
                             kind: .bordered,
                             cornerRadius: radius,
-                            tint: tint,
+                            tint: resolvedTint,
                             theme: theme,
                             isDark: scheme == .dark,
                             reduceTransparency: reduceTransparency,
@@ -144,19 +171,20 @@ private struct LGFocusChromeStyle: ButtonStyle {
                 configuration.label
                     .foregroundStyle(
                         LGButtonGlassSurface.prominentForeground(
-                            tint: tint,
+                            tint: resolvedTint,
                             theme: theme,
                             isDark: scheme == .dark,
                             reduceTransparency: reduceTransparency
                         )
                     )
                     .padding(.horizontal, hPad)
-                    .padding(.vertical, vPad)
+                    .padding(.vertical, overrideHeight == nil ? vPad : 0)
+                    .frame(minHeight: overrideHeight)
                     .background {
                         LGButtonGlassSurface(
                             kind: .prominent,
                             cornerRadius: radius,
-                            tint: tint,
+                            tint: resolvedTint,
                             theme: theme,
                             isDark: scheme == .dark,
                             reduceTransparency: reduceTransparency,
@@ -186,6 +214,7 @@ public struct LGFocusButton<Label: View>: View {
     public var selected: Bool
     public var liftsOnHover: Bool
     public var parentHandlesFeedback: Bool
+    public var showsHoverFill: Bool?
     public var chrome: LGFocusChrome?
     public var kind: LGButtonKind
     public var customStyle: (any ButtonStyle)?
@@ -218,6 +247,7 @@ public struct LGFocusButton<Label: View>: View {
         focus: FocusState<Bool>.Binding? = nil,
         onFocusChange: ((Bool) -> Void)? = nil,
         scalesCornerRadius: Bool = true,
+        showsHoverFill: Bool? = nil,
         action: @escaping () -> Void,
         @ViewBuilder label: @escaping (Bool) -> Label
     ) {
@@ -230,6 +260,7 @@ public struct LGFocusButton<Label: View>: View {
         self.selected = selected
         self.liftsOnHover = liftsOnHover
         self.parentHandlesFeedback = parentHandlesFeedback
+        self.showsHoverFill = showsHoverFill
         self.chrome = chrome
         self.kind = kind
         self.customStyle = customStyle
@@ -245,6 +276,7 @@ public struct LGFocusButton<Label: View>: View {
     private var enabled: Bool { isEnabled && parentEnabled }
 
     public var body: some View {
+        let elevatesCard = interaction == .card && liftsOnHover && enabled && (hovered || (isFocused && focusVisible))
         Button(action: action) {
             label(hovered && enabled)
         }
@@ -264,15 +296,24 @@ public struct LGFocusButton<Label: View>: View {
                 focused: isFocused,
                 focusVisible: focusVisible,
                 liftsOnHover: liftsOnHover,
-                parentHandlesFeedback: parentHandlesFeedback
+                parentHandlesFeedback: parentHandlesFeedback,
+                showsHoverFill: showsHoverFill
             )
         )
         .focusable(enabled)
         .focused(focus ?? $localFocused)
         .focusEffectDisabled()
         .disabled(!isEnabled)
-        .onHover { hovered = $0 }
+        .onHover { next in
+            if next {
+                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                if !hovered { hovered = true }
+            } else if hovered {
+                hovered = false
+            }
+        }
         .onChange(of: isFocused) { _, value in onFocusChange?(value) }
+        .zIndex(elevatesCard ? 2 : 0)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(selected ? .isSelected : [])

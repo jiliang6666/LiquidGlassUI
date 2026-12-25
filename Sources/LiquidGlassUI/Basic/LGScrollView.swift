@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -48,6 +49,248 @@ public enum LGScrollBarMath {
     }
 }
 
+private struct LGScrollGeometrySnapshot: Equatable, Sendable {
+    let offsetY: CGFloat
+    let contentHeight: CGFloat
+    let viewportHeight: CGFloat
+
+    init(offsetY: CGFloat, contentHeight: CGFloat, viewportHeight: CGFloat) {
+        self.offsetY = (offsetY * 2).rounded() / 2
+        self.contentHeight = (max(1, contentHeight) * 2).rounded() / 2
+        self.viewportHeight = (max(1, viewportHeight) * 2).rounded() / 2
+    }
+}
+
+/// Isolated scroll geometry & thumb visibility state observed only by scrollbar and pull-to-refresh
+/// child views so 120Hz scroll updates never invalidate `LGScrollView.body` or its user `content()`.
+@MainActor
+@Observable
+private final class LGScrollMetricsModel {
+    var viewportHeight: CGFloat = 1
+    var contentHeight: CGFloat = 1
+    var scrollOffset: CGFloat = 0
+    var pullProgress: CGFloat = 0
+    var isActivelyScrolling = false
+    var isHoveringTrack = false
+    var isDraggingThumb = false
+
+    @ObservationIgnored var lastScrollInstant: ContinuousClock.Instant?
+    @ObservationIgnored var scrollPhaseActive = false
+    @ObservationIgnored var dragStartThumbY: CGFloat = 0
+    @ObservationIgnored var hideBarTask: Task<Void, Never>?
+    @ObservationIgnored var pullTriggered = false
+    @ObservationIgnored let scrollBridge = LGScrollController()
+
+    var hasOverflow: Bool { contentHeight > viewportHeight + 2 }
+
+    func updateViewportHeight(_ height: CGFloat) {
+        let clamped = max(1, height)
+        if abs(clamped - viewportHeight) > 0.5 {
+            viewportHeight = clamped
+        }
+    }
+
+    func updateContentHeight(_ height: CGFloat) {
+        let clamped = max(1, height)
+        if abs(clamped - contentHeight) > 0.5 {
+            contentHeight = clamped
+        }
+    }
+
+    func updateScrollOffset(
+        _ offset: CGFloat,
+        onScrollOffsetChange: ((CGFloat) -> Void)?,
+        hasRefresh: Bool,
+        isRefreshing: Bool,
+        triggerRefresh: () -> Void
+    ) {
+        // Ignore sub-pixel jitter so idle layout passes don't churn the scrollbar.
+        guard abs(offset - scrollOffset) > 0.5 else { return }
+        scrollOffset = offset
+        if hasRefresh {
+            let nextProgress: CGFloat = offset < 0 ? min(1, max(0, (-offset) / 68)) : 0
+            if abs(nextProgress - pullProgress) > 0.004 || (nextProgress == 0 && pullProgress != 0) {
+                pullProgress = nextProgress
+            }
+        }
+        onScrollOffsetChange?(max(0, offset))
+        markScrolling()
+        if hasRefresh && !isRefreshing && !isDraggingThumb {
+            if -offset >= 72 && !pullTriggered {
+                pullTriggered = true
+                triggerRefresh()
+            } else if offset >= -6 {
+                pullTriggered = false
+            }
+        }
+    }
+
+    func setScrollPhaseActive(_ active: Bool) {
+        scrollPhaseActive = active
+        if active {
+            markScrolling()
+        } else if isActivelyScrolling {
+            lastScrollInstant = ContinuousClock.now
+            markScrolling()
+        }
+    }
+
+    func markScrolling() {
+        lastScrollInstant = ContinuousClock.now
+        if !isActivelyScrolling { isActivelyScrolling = true }
+        guard hideBarTask == nil else { return }
+        // One timer per scroll burst instead of a new Task for every scroll frame.
+        hideBarTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(450))
+                guard !Task.isCancelled, let self else { return }
+                let elapsed = self.lastScrollInstant?.duration(to: ContinuousClock.now) ?? .seconds(1)
+                if !self.isDraggingThumb, !self.scrollPhaseActive, elapsed > .milliseconds(850) {
+                    self.isActivelyScrolling = false
+                    self.hideBarTask = nil
+                    return
+                }
+            }
+        }
+    }
+
+    func cancelHideTask() {
+        hideBarTask?.cancel()
+        hideBarTask = nil
+    }
+}
+
+private struct LGScrollRefreshSlot: View {
+    let metrics: LGScrollMetricsModel
+    let isRefreshing: Bool
+    let refreshTitle: String
+    let lastRefreshed: Date?
+    let onManualRefresh: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let progress = metrics.pullProgress
+        LGRefreshHeader(
+            progress: progress,
+            isRefreshing: isRefreshing,
+            prompt: progress >= 1
+                ? LGStrings.text("lg.scroll.releaseToRefresh", defaultValue: "松开立即刷新")
+                : refreshTitle,
+            lastUpdated: lastRefreshed,
+            onManualRefresh: onManualRefresh
+        )
+        .frame(height: isRefreshing ? 48 : (progress > 0.05 ? max(28, 48 * progress) : 0))
+        .opacity(isRefreshing ? 1 : Double(progress))
+        .clipped()
+        .animation(reduceMotion ? nil : LG.Motion.content, value: isRefreshing)
+    }
+}
+
+private struct LGScrollbarOverlay: View {
+    let metrics: LGScrollMetricsModel
+    let visibility: LGComponentConfig.ScrollbarVisibility
+
+    @Environment(\.lgThemeTokens) private var theme
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    private var barVisible: Bool {
+        guard metrics.hasOverflow else { return false }
+        return switch visibility {
+        case .always: true
+        case .hidden: false
+        case .auto: metrics.isActivelyScrolling || metrics.isHoveringTrack || metrics.isDraggingThumb
+        }
+    }
+
+    var body: some View {
+        if metrics.hasOverflow {
+            let trackPadding: CGFloat = 4
+            let thumbMetrics = LGScrollBarMath.thumbMetrics(
+                viewportHeight: metrics.viewportHeight,
+                contentHeight: metrics.contentHeight,
+                scrollOffset: metrics.scrollOffset,
+                trackPadding: trackPadding
+            )
+            let isHovered = metrics.isHoveringTrack
+            let isDragging = metrics.isDraggingThumb
+            let visible = barVisible
+            let active = isHovered || isDragging
+            let thumbTint = config.scrollbarTint ?? (isDragging ? theme.accent : (scheme == .dark ? Color.white : Color.primary))
+            let thumbWidth: CGFloat = isDragging ? 8.5 : (isHovered ? 7.5 : 5)
+
+            ZStack(alignment: .topTrailing) {
+                // Track hit area allowing click-to-jump and direct thumb drag.
+                Color.clear
+                    .frame(width: 14)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                if !metrics.isDraggingThumb {
+                                    let thumbTop = trackPadding + thumbMetrics.thumbY
+                                    let thumbBottom = thumbTop + thumbMetrics.thumbHeight
+                                    if value.startLocation.y >= thumbTop && value.startLocation.y <= thumbBottom {
+                                        metrics.dragStartThumbY = thumbMetrics.thumbY
+                                    } else {
+                                        // Jump thumb center to click location first
+                                        let centered = value.startLocation.y - trackPadding - thumbMetrics.thumbHeight / 2
+                                        metrics.dragStartThumbY = min(max(0, centered), thumbMetrics.maxThumbTravel)
+                                        let targetOffset = LGScrollBarMath.contentOffset(
+                                            forThumbY: metrics.dragStartThumbY,
+                                            metrics: thumbMetrics
+                                        )
+                                        metrics.scrollBridge.scrollTo(y: targetOffset)
+                                    }
+                                    metrics.isDraggingThumb = true
+                                    metrics.markScrolling()
+                                } else {
+                                    let nextThumbY = metrics.dragStartThumbY + value.translation.height
+                                    let targetOffset = LGScrollBarMath.contentOffset(
+                                        forThumbY: nextThumbY,
+                                        metrics: thumbMetrics
+                                    )
+                                    metrics.scrollBridge.scrollTo(y: targetOffset)
+                                    metrics.markScrolling()
+                                }
+                            }
+                            .onEnded { _ in
+                                metrics.isDraggingThumb = false
+                                metrics.markScrolling()
+                            }
+                    )
+                    .allowsHitTesting(visible || isDragging)
+
+                Capsule()
+                    .fill(thumbTint.opacity(isDragging ? 0.68 : (isHovered ? 0.44 : 0.26)))
+                    .overlay {
+                        Capsule().strokeBorder(.white.opacity(scheme == .dark ? 0.24 : 0.58), lineWidth: config.borderWidth(0.5))
+                    }
+                    .frame(width: thumbWidth, height: thumbMetrics.thumbHeight)
+                    .offset(x: -3, y: trackPadding + thumbMetrics.thumbY)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .animation(reduceMotion || config.motion == .instant ? nil : LG.Motion.hover, value: active)
+                    .animation(reduceMotion || config.motion == .instant ? nil : .easeOut(duration: 0.22), value: visible)
+            }
+            #if os(macOS)
+            .frame(width: 22, alignment: .topTrailing)
+            .contentShape(Rectangle())
+            .onHover { hovering in
+                if metrics.isHoveringTrack != hovering {
+                    metrics.isHoveringTrack = hovering
+                }
+            }
+            #else
+            .allowsHitTesting(visible || isDragging)
+            #endif
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Custom glass scroll view featuring an interactive draggable frosted scrollbar overlay,
 /// optional top pull-to-refresh header, and programmatic back-to-top tracking.
 public struct LGScrollView<Content: View>: View {
@@ -58,25 +301,11 @@ public struct LGScrollView<Content: View>: View {
     public var onScrollOffsetChange: ((CGFloat) -> Void)?
     @ViewBuilder public var content: () -> Content
 
-    @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
-    @State private var viewportHeight: CGFloat = 1
-    @State private var viewportWidth: CGFloat = 1
-    @State private var lastScrollTime = Date.distantPast
-    @State private var contentHeight: CGFloat = 1
-    @State private var scrollOffset: CGFloat = 0
-    @State private var isHoveringTrack = false
-    @State private var isDraggingThumb = false
-    @State private var dragStartThumbY: CGFloat = 0
-    @State private var isActivelyScrolling = false
-    @State private var hideBarTask: Task<Void, Never>?
+    @State private var metrics = LGScrollMetricsModel()
     @State private var isRefreshing = false
     @State private var lastRefreshed: Date?
-    @State private var pullTriggered = false
-    @State private var scrollBridge = LGScrollController()
 
     public init(
         showsCustomScrollbar: Bool = true,
@@ -98,186 +327,93 @@ public struct LGScrollView<Content: View>: View {
         showsCustomScrollbar ? (scrollbarVisibility ?? config.scrollbarVisibility) : .hidden
     }
 
-    private var hasOverflow: Bool { contentHeight > viewportHeight + 2 }
+    private var scrollBody: some View {
+        VStack(spacing: 0) {
+            LGScrollViewFinder(controller: metrics.scrollBridge)
+                .frame(width: 0, height: 0)
 
-    private var barVisible: Bool {
-        guard hasOverflow else { return false }
-        return switch effectiveVisibility {
-        case .always: true
-        case .hidden: false
-        case .auto: isActivelyScrolling || isHoveringTrack || isDraggingThumb
+            if onRefresh != nil {
+                LGScrollRefreshSlot(
+                    metrics: metrics,
+                    isRefreshing: isRefreshing,
+                    refreshTitle: refreshTitle,
+                    lastRefreshed: lastRefreshed,
+                    onManualRefresh: triggerRefresh
+                )
+            }
+
+            content()
         }
-    }
-
-    private var pullProgress: CGFloat {
-        guard onRefresh != nil, scrollOffset < 0 else { return 0 }
-        return min(1, max(0, (-scrollOffset) / 68))
     }
 
     public var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 0) {
-                LGScrollViewFinder(controller: scrollBridge)
-                    .frame(width: 0, height: 0)
-
-                if onRefresh != nil {
-                    LGRefreshHeader(
-                        progress: pullProgress,
-                        isRefreshing: isRefreshing,
-                        prompt: pullProgress >= 1
-                            ? LGStrings.text("lg.scroll.releaseToRefresh", defaultValue: "松开立即刷新")
-                            : refreshTitle,
-                        lastUpdated: lastRefreshed,
-                        onManualRefresh: triggerRefresh
+        Group {
+            if #available(macOS 15.0, iOS 18.0, *) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    scrollBody
+                }
+                .onScrollGeometryChange(for: LGScrollGeometrySnapshot.self) { geo in
+                    LGScrollGeometrySnapshot(
+                        offsetY: geo.contentOffset.y + geo.contentInsets.top,
+                        contentHeight: geo.contentSize.height,
+                        viewportHeight: geo.containerSize.height
                     )
-                    .frame(height: isRefreshing ? 48 : (pullProgress > 0.05 ? max(28, 48 * pullProgress) : 0))
-                    .opacity(isRefreshing ? 1 : Double(pullProgress))
-                    .clipped()
-                    .animation(reduceMotion ? nil : LG.Motion.content, value: isRefreshing)
+                } action: { _, next in
+                    metrics.updateViewportHeight(next.viewportHeight)
+                    metrics.updateContentHeight(next.contentHeight)
+                    metrics.updateScrollOffset(
+                        next.offsetY,
+                        onScrollOffsetChange: onScrollOffsetChange,
+                        hasRefresh: onRefresh != nil,
+                        isRefreshing: isRefreshing,
+                        triggerRefresh: triggerRefresh
+                    )
                 }
-
-                content()
-            }
-            .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .preference(key: LGScrollOffsetKey.self, value: proxy.frame(in: .named("lg.scroll.space")).minY)
-                        .preference(key: LGScrollContentHeightKey.self, value: proxy.size.height)
+                .onScrollPhaseChange { _, newPhase in
+                    let active = newPhase != .idle
+                    metrics.setScrollPhaseActive(active)
+                    LGFocusVisibilityModel.shared.setPointerScrolling(active)
+                }
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    scrollBody
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear
+                                    .preference(key: LGScrollOffsetKey.self, value: -proxy.frame(in: .named("lg.scroll.space")).minY)
+                                    .preference(key: LGScrollContentHeightKey.self, value: proxy.size.height)
+                            }
+                        }
+                }
+                .coordinateSpace(name: "lg.scroll.space")
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    metrics.updateViewportHeight(height)
+                }
+                .onPreferenceChange(LGScrollContentHeightKey.self) { height in
+                    metrics.updateContentHeight(height)
+                }
+                .onPreferenceChange(LGScrollOffsetKey.self) { offset in
+                    metrics.updateScrollOffset(
+                        offset,
+                        onScrollOffsetChange: onScrollOffsetChange,
+                        hasRefresh: onRefresh != nil,
+                        isRefreshing: isRefreshing,
+                        triggerRefresh: triggerRefresh
+                    )
                 }
             }
         }
-        .coordinateSpace(name: "lg.scroll.space")
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear {
-                        viewportHeight = max(1, proxy.size.height)
-                        viewportWidth = max(1, proxy.size.width)
-                    }
-                    .onChange(of: proxy.size.height) { _, h in viewportHeight = max(1, h) }
-                    .onChange(of: proxy.size.width) { _, w in viewportWidth = max(1, w) }
-            }
-        }
-        .onPreferenceChange(LGScrollContentHeightKey.self) { height in
-            contentHeight = max(1, height)
-        }
-        .onPreferenceChange(LGScrollOffsetKey.self) { offset in
-            // Ignore sub-pixel jitter so idle layout passes don't re-render the whole content.
-            guard abs(offset - scrollOffset) > 0.5 else { return }
-            scrollOffset = offset
-            onScrollOffsetChange?(max(0, -offset))
-            markScrolling()
-            if onRefresh != nil && !isRefreshing && !isDraggingThumb {
-                if -offset >= 72 && !pullTriggered {
-                    pullTriggered = true
-                    triggerRefresh()
-                } else if offset >= -6 {
-                    pullTriggered = false
-                }
-            }
-        }
-        #if os(macOS)
-        .onContinuousHover { phase in
-            // The scrollbar track only becomes hit-testable (and visible) when the pointer nears the edge,
-            // so it never swallows clicks on trailing content.
-            switch phase {
-            case .active(let location):
-                let near = location.x > viewportWidth - 22
-                if near != isHoveringTrack { isHoveringTrack = near }
-            case .ended:
-                isHoveringTrack = false
-            }
-        }
-        #endif
         .overlay(alignment: .trailing) {
-            if effectiveVisibility != .hidden && hasOverflow {
-                scrollbarOverlay
+            if effectiveVisibility != .hidden {
+                LGScrollbarOverlay(metrics: metrics, visibility: effectiveVisibility)
             }
         }
         .onDisappear {
-            hideBarTask?.cancel()
-            hideBarTask = nil
-        }
-    }
-
-    private var scrollbarOverlay: some View {
-        let trackPadding: CGFloat = 4
-        let metrics = LGScrollBarMath.thumbMetrics(
-            viewportHeight: viewportHeight,
-            contentHeight: contentHeight,
-            scrollOffset: -scrollOffset,
-            trackPadding: trackPadding
-        )
-        let active = isHoveringTrack || isDraggingThumb
-        let thumbTint = config.scrollbarTint ?? (isDraggingThumb ? theme.accent : (scheme == .dark ? Color.white : Color.primary))
-        let thumbWidth: CGFloat = isDraggingThumb ? 8.5 : (isHoveringTrack ? 7.5 : 5)
-
-        return ZStack(alignment: .topTrailing) {
-            // Track hit area allowing click-to-jump
-            Color.clear
-                .frame(width: 14)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            if !isDraggingThumb {
-                                let thumbTop = trackPadding + metrics.thumbY
-                                let thumbBottom = thumbTop + metrics.thumbHeight
-                                if value.startLocation.y >= thumbTop && value.startLocation.y <= thumbBottom {
-                                    dragStartThumbY = metrics.thumbY
-                                } else {
-                                    // Jump thumb center to click location first
-                                    let centered = value.startLocation.y - trackPadding - metrics.thumbHeight / 2
-                                    dragStartThumbY = min(max(0, centered), metrics.maxThumbTravel)
-                                    let targetOffset = LGScrollBarMath.contentOffset(forThumbY: dragStartThumbY, metrics: metrics)
-                                    scrollBridge.scrollTo(y: targetOffset)
-                                }
-                                isDraggingThumb = true
-                                markScrolling()
-                            } else {
-                                let nextThumbY = dragStartThumbY + value.translation.height
-                                let targetOffset = LGScrollBarMath.contentOffset(forThumbY: nextThumbY, metrics: metrics)
-                                scrollBridge.scrollTo(y: targetOffset)
-                                markScrolling()
-                            }
-                        }
-                        .onEnded { _ in
-                            isDraggingThumb = false
-                            markScrolling()
-                        }
-                )
-
-            Capsule()
-                .fill(thumbTint.opacity(isDraggingThumb ? 0.68 : (isHoveringTrack ? 0.44 : 0.26)))
-                .overlay {
-                    Capsule().strokeBorder(.white.opacity(scheme == .dark ? 0.24 : 0.58), lineWidth: config.borderWidth(0.5))
-                }
-                .frame(width: thumbWidth, height: metrics.thumbHeight)
-                .offset(x: -3, y: trackPadding + metrics.thumbY)
-                .opacity(barVisible ? 1 : 0)
-                .allowsHitTesting(false)
-                .animation(reduceMotion || config.motion == .instant ? nil : LG.Motion.hover, value: active)
-                .animation(reduceMotion || config.motion == .instant ? nil : .easeOut(duration: 0.22), value: barVisible)
-        }
-        .allowsHitTesting(barVisible || isDraggingThumb)
-        .accessibilityHidden(true)
-    }
-
-    private func markScrolling() {
-        lastScrollTime = Date()
-        if !isActivelyScrolling { isActivelyScrolling = true }
-        guard hideBarTask == nil else { return }
-        // One timer per scroll burst instead of a new Task for every scroll frame.
-        hideBarTask = Task { @MainActor in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(450))
-                guard !Task.isCancelled else { return }
-                if !isDraggingThumb, Date().timeIntervalSince(lastScrollTime) > 0.85 {
-                    isActivelyScrolling = false
-                    hideBarTask = nil
-                    return
-                }
+            if metrics.scrollPhaseActive {
+                metrics.scrollPhaseActive = false
+                LGFocusVisibilityModel.shared.setPointerScrolling(false)
             }
+            metrics.cancelHideTask()
         }
     }
 

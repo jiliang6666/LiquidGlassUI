@@ -2,40 +2,49 @@
 import AppKit
 import SwiftUI
 
-/// Zero-hit bridge making borderless window backgrounds draggable without blocking controls.
-public struct LGWindowDragStrip: NSViewRepresentable {
-    public init() {}
+/// Pure SwiftUI top-bar drag surface making borderless windows draggable and double-click zoomable
+/// while respecting SwiftUI `ZStack` hit-testing order and avoiding `isMovableByWindowBackground`.
+public struct LGWindowDragStrip: View {
+    public var height: CGFloat
 
-    public final class AnchorView: NSView {
-        public override var mouseDownCanMoveWindow: Bool { false }
-        public override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        private weak var observedWindow: NSWindow?
-        private var previousMovable: Bool?
-
-        public override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            restore()
-            if let window {
-                observedWindow = window
-                previousMovable = window.isMovableByWindowBackground
-                window.isMovableByWindowBackground = true
-            }
-        }
-
-        /// Restores the window's original background-drag behavior.
-        func restore() {
-            if let observedWindow, let previousMovable {
-                observedWindow.isMovableByWindowBackground = previousMovable
-            }
-            observedWindow = nil
-            previousMovable = nil
-        }
+    public init(height: CGFloat = 52) {
+        self.height = max(0, height)
     }
 
-    public func makeNSView(context: Context) -> NSView { AnchorView() }
-    public func updateNSView(_ view: NSView, context: Context) {}
-    public static func dismantleNSView(_ view: NSView, coordinator: ()) {
-        (view as? AnchorView)?.restore()
+    public var body: some View {
+        VStack(spacing: 0) {
+            strip
+                .frame(height: height)
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder
+    private var strip: some View {
+        if #available(macOS 15.0, *) {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(WindowDragGesture())
+                .onTapGesture(count: 2) {
+                    (NSApp.keyWindow ?? NSApp.mainWindow)?.performZoom(nil)
+                }
+        } else {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    (NSApp.keyWindow ?? NSApp.mainWindow)?.performZoom(nil)
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { _ in
+                            guard let event = NSApp.currentEvent,
+                                  event.type == .leftMouseDown || event.type == .leftMouseDragged else { return }
+                            (NSApp.keyWindow ?? NSApp.mainWindow)?.performDrag(with: event)
+                        }
+                )
+        }
     }
 }
 

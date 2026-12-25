@@ -66,6 +66,33 @@ export const LG_PALETTE_GROUPS = [
   },
 ] as const;
 
+export const LG_CORE_ROLE_KEYS: readonly LGThemeRole[] = [
+  'accent',
+  'pigmentPrimary',
+  'pigmentSecondary',
+  'windowBase',
+  'cardTint',
+  'highlight',
+] as const;
+
+export const LG_ROLE_GROUPS: ReadonlyArray<{
+  readonly title: string;
+  readonly keys: readonly LGThemeRole[];
+}> = [
+  {
+    title: '画布与光晕',
+    keys: ['windowBase', 'cardTint', 'pigmentPrimary', 'pigmentSecondary', 'pigmentCompanion'],
+  },
+  {
+    title: '交互与描边',
+    keys: ['accent', 'accentSecondary', 'highlight', 'selectionFill', 'selectionStroke', 'icon', 'border', 'focusRing'],
+  },
+  {
+    title: '图表与状态',
+    keys: ['chartTertiary', 'chartQuaternary', 'info', 'success', 'warning', 'danger'],
+  },
+] as const;
+
 export const LG_ROLE_METADATA: ReadonlyArray<{ key: LGThemeRole; label: string; scope: string }> = [
   { key: 'pigmentPrimary', label: '主色素', scope: '背景主光晕与品牌基底' },
   { key: 'pigmentSecondary', label: '次色素', scope: '背景辅助流动光斑与渐变尾端' },
@@ -112,9 +139,12 @@ export function resolvePaletteColors(
   const scopedOverrides = overrides[palette.id]?.[modeKey] ?? {};
 
   const merged: LGColorMap = { ...baseMap };
+  const overriddenRoles = new Set<LGThemeRole>();
   for (const [k, v] of Object.entries(scopedOverrides)) {
     if (typeof v === 'string' && parseHex(v)) {
-      merged[k as LGThemeRole] = toHex(parseHex(v)!);
+      const role = k as LGThemeRole;
+      merged[role] = toHex(parseHex(v)!);
+      overriddenRoles.add(role);
     }
   }
 
@@ -134,20 +164,21 @@ export function resolvePaletteColors(
   merged.pigmentSecondary = soften(merged.pigmentSecondary);
   merged.pigmentCompanion = soften(merged.pigmentCompanion);
 
-  if (increaseContrast || Object.keys(scopedOverrides).length > 0) {
+  if (increaseContrast || overriddenRoles.size > 0) {
     const adjust = (hex: string, min: number) => {
       const c = parseHex(hex);
       if (!c) return hex;
       return toHex(isDark ? adjustedForDarkContrast(c, baseColor, min) : adjustedForContrast(c, baseColor, min));
     };
-    merged.accent = adjust(merged.accent, isDark ? 5.2 : 4.5);
-    merged.accentSecondary = adjust(merged.accentSecondary, isDark ? 5.2 : 4.5);
-    merged.focusRing = adjust(merged.focusRing, isDark ? 5.2 : 4.5);
-    merged.info = adjust(merged.info, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
-    merged.success = adjust(merged.success, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
-    merged.warning = adjust(merged.warning, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
-    merged.danger = adjust(merged.danger, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
-    merged.selectionStroke = adjust(merged.selectionStroke, increaseContrast ? 4.5 : (isDark ? 4.2 : 3.0));
+    const shouldAdjust = (role: LGThemeRole) => increaseContrast || overriddenRoles.has(role);
+    if (shouldAdjust('accent')) merged.accent = adjust(merged.accent, isDark ? 5.2 : 4.5);
+    if (shouldAdjust('accentSecondary')) merged.accentSecondary = adjust(merged.accentSecondary, isDark ? 5.2 : 4.5);
+    if (shouldAdjust('focusRing')) merged.focusRing = adjust(merged.focusRing, isDark ? 5.2 : 4.5);
+    if (shouldAdjust('info')) merged.info = adjust(merged.info, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
+    if (shouldAdjust('success')) merged.success = adjust(merged.success, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
+    if (shouldAdjust('warning')) merged.warning = adjust(merged.warning, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
+    if (shouldAdjust('danger')) merged.danger = adjust(merged.danger, increaseContrast ? 4.5 : (isDark ? 4.5 : 3.0));
+    if (shouldAdjust('selectionStroke')) merged.selectionStroke = adjust(merged.selectionStroke, increaseContrast ? 4.5 : (isDark ? 4.2 : 3.0));
   }
 
   return merged;

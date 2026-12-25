@@ -1,9 +1,13 @@
 import LiquidGlassCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+import QuartzCore
+#endif
 
 // MARK: - Rolling Number
 
-/// Smooth tabular rolling numeric counter with reduced-motion fallback.
+/// Smooth tabular rolling numeric counter with optional count-up on appear and reduced-motion fallback.
 public struct LGRollingNumber: View {
     public let value: Double
     public var precision: Int
@@ -13,6 +17,9 @@ public struct LGRollingNumber: View {
     public var formatter: (@Sendable (Double) -> String)?
     public var font: Font?
     public var tint: Color?
+    public var animatesOnAppear: Bool
+
+    @State private var hasAppeared = false
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
@@ -27,7 +34,8 @@ public struct LGRollingNumber: View {
         usesGroupingSeparator: Bool = true,
         formatter: (@Sendable (Double) -> String)? = nil,
         font: Font? = nil,
-        tint: Color? = nil
+        tint: Color? = nil,
+        animatesOnAppear: Bool = false
     ) {
         self.value = value
         self.precision = max(0, min(8, precision))
@@ -37,6 +45,7 @@ public struct LGRollingNumber: View {
         self.formatter = formatter
         self.font = font
         self.tint = tint
+        self.animatesOnAppear = animatesOnAppear
     }
 
     public init(
@@ -46,7 +55,8 @@ public struct LGRollingNumber: View {
         usesGroupingSeparator: Bool = true,
         formatter: (@Sendable (Double) -> String)? = nil,
         font: Font? = nil,
-        tint: Color? = nil
+        tint: Color? = nil,
+        animatesOnAppear: Bool = false
     ) {
         self.init(
             value: Double(value),
@@ -56,7 +66,8 @@ public struct LGRollingNumber: View {
             usesGroupingSeparator: usesGroupingSeparator,
             formatter: formatter,
             font: font,
-            tint: tint
+            tint: tint,
+            animatesOnAppear: animatesOnAppear
         )
     }
 
@@ -75,8 +86,23 @@ public struct LGRollingNumber: View {
         return safe.formatted(style)
     }
 
-    private var formattedNumber: String {
-        let safe = value.isFinite ? value : 0
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+    }
+
+    private var safeTargetValue: Double {
+        value.isFinite ? value : 0
+    }
+
+    private var displayedValue: Double {
+        if animatesOnAppear && !hasAppeared && allowsMotion {
+            return 0
+        }
+        return safeTargetValue
+    }
+
+    private func formatted(_ number: Double) -> String {
+        let safe = number.isFinite ? number : 0
         if let formatter {
             return formatter(safe)
         }
@@ -84,13 +110,16 @@ public struct LGRollingNumber: View {
     }
 
     private var accessibilityText: String {
-        "\(prefix ?? "")\(formattedNumber)\(suffix ?? "")"
+        "\(prefix ?? "")\(formatted(safeTargetValue))\(suffix ?? "")"
     }
 
     private var resolvedAnimation: Animation? {
+        guard allowsMotion else { return nil }
         let scale = overrides.resolvedAnimationScale()
-        guard !reduceMotion, config.motion != .instant, scale > 0 else { return nil }
-        return .spring(response: 0.36 * scale, dampingFraction: 0.86)
+        return .spring(
+            response: max(0.20, config.motion.response * 1.3) * scale,
+            dampingFraction: config.motion.damping
+        )
     }
 
     public var body: some View {
@@ -107,15 +136,25 @@ public struct LGRollingNumber: View {
                     .font(resolvedFont.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            Text(formattedNumber)
+            Text(formatted(displayedValue))
                 .font(resolvedFont.monospacedDigit())
                 .foregroundStyle(resolvedColor ?? Color.primary)
-                .contentTransition(reduceMotion || overrides.resolvedAnimationScale() == 0 ? .identity : .numericText(value: value))
-                .animation(resolvedAnimation, value: value)
+                .contentTransition(allowsMotion ? .numericText(value: displayedValue) : .identity)
+                .animation(resolvedAnimation, value: displayedValue)
             if let suffix, !suffix.isEmpty {
                 Text(suffix)
                     .font(.system(size: config.scaledFont(12), weight: .medium, design: config.fontDesign))
                     .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear {
+            guard animatesOnAppear, !hasAppeared else { return }
+            if allowsMotion {
+                withAnimation(resolvedAnimation) {
+                    hasAppeared = true
+                }
+            } else {
+                hasAppeared = true
             }
         }
         .accessibilityElement(children: .ignore)
@@ -157,7 +196,7 @@ public enum LGMetricTrend: Equatable, Sendable {
     }
 }
 
-/// KPI metric card pairing a rolling tabular value with trend delta, optional icon badge, and surface level.
+/// KPI metric card pairing a rolling tabular value with trend delta, optional icon badge, sparkline, and optical glass depth.
 public struct LGStatisticCard: View {
     public let label: String
     public let value: Double
@@ -170,10 +209,17 @@ public struct LGStatisticCard: View {
     public var systemImage: String?
     public var tint: Color?
     public var surfaceLevel: LGSurfaceLevel
+    public var sparkline: [Double]?
+    public var animatesOnAppear: Bool
+
+    @State private var isHovered = false
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         label: String,
@@ -186,7 +232,9 @@ public struct LGStatisticCard: View {
         caption: String? = nil,
         systemImage: String? = nil,
         tint: Color? = nil,
-        surfaceLevel: LGSurfaceLevel = .surface
+        surfaceLevel: LGSurfaceLevel = .surface,
+        sparkline: [Double]? = nil,
+        animatesOnAppear: Bool = false
     ) {
         self.label = label
         self.value = value
@@ -199,14 +247,8 @@ public struct LGStatisticCard: View {
         self.systemImage = systemImage
         self.tint = tint
         self.surfaceLevel = surfaceLevel
-    }
-
-    private func trendColor(for trend: LGMetricTrend) -> Color {
-        switch trend {
-        case .up: theme.success
-        case .down: theme.danger
-        case .neutral: Color.secondary
-        }
+        self.sparkline = sparkline
+        self.animatesOnAppear = animatesOnAppear
     }
 
     private var valueFontSize: CGFloat {
@@ -217,21 +259,85 @@ public struct LGStatisticCard: View {
         }
     }
 
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+    }
+
+    private var hoverAnimation: Animation? {
+        guard allowsMotion else { return nil }
+        return LGMotion.easeOut(overrides.scaledDuration(0.18))
+    }
+
+    @ViewBuilder
+    private func trendBadge(for trend: LGMetricTrend) -> some View {
+        switch trend {
+        case .up:
+            LGStatusChip(text: trend.displayText, tint: theme.success, systemImage: trend.symbolName, compact: true)
+        case .down:
+            LGStatusChip(text: trend.displayText, tint: theme.danger, systemImage: trend.symbolName, compact: true)
+        case .neutral:
+            HStack(spacing: 4) {
+                Image(systemName: trend.symbolName)
+                    .font(.system(size: config.scaledFont(9), weight: .semibold))
+                Text(trend.displayText).lineLimit(1)
+            }
+            .font(.system(size: config.scaledFont(10), weight: .medium, design: config.fontDesign))
+            .foregroundStyle(Color.primary.opacity(scheme == .dark ? 0.78 : 0.68))
+            .padding(.horizontal, config.scaledSpace(6.5))
+            .padding(.vertical, config.scaledSpace(2.5))
+            .background {
+                Capsule()
+                    .fill(scheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.62))
+                    .overlay {
+                        Capsule()
+                            .strokeBorder(
+                                scheme == .dark ? Color.white.opacity(0.20) : Color.black.opacity(0.10),
+                                lineWidth: config.borderWidth(0.55)
+                            )
+                    }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     public var body: some View {
         let resolvedTint = overrides.resolvedTint(explicit: tint, fallback: theme.accent)
-        let radius = overrides.resolvedCornerRadius(fallback: LG.Radius.md)
-        let insets = overrides.resolvedContentInsets(
-            fallback: EdgeInsets(top: LG.Space.md, leading: LG.Space.md, bottom: LG.Space.md, trailing: LG.Space.md)
+        let radiusResolution = LGTaskProgressMath.resolvedCardRadius(
+            explicit: nil,
+            override: overrides.cornerRadius,
+            base: LG.Radius.md,
+            config: config
         )
+        let effectiveRadius = radiusResolution.effectiveRadius
+        let cardConfig: LGComponentConfig = {
+            guard let custom = radiusResolution.explicitOverride else { return config }
+            var next = config
+            next.customCardRadius = custom
+            return next
+        }()
+        let pad = config.scaledSpace(LG.Space.md)
+        let insets = overrides.resolvedContentInsets(
+            fallback: EdgeInsets(top: pad, leading: pad, bottom: pad, trailing: pad)
+        )
+        let usesOpticalGlass: Bool = {
+            if let explicit = overrides.glassElevation {
+                return explicit
+            }
+            return theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        }()
 
-        let cardBody = VStack(alignment: .leading, spacing: LG.Space.sm) {
+        let cardBody = VStack(alignment: .leading, spacing: config.scaledSpace(LG.Space.sm)) {
             HStack(alignment: .center, spacing: LG.Space.sm) {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.system(size: config.scaledFont(13), weight: .semibold))
                         .foregroundStyle(resolvedTint)
                         .frame(width: 28, height: 28)
-                        .background(resolvedTint.opacity(theme.isDark ? 0.20 : 0.12), in: RoundedRectangle(cornerRadius: LGConcentric.radius(outer: radius, padding: 6), style: .continuous))
+                        .background(
+                            resolvedTint.opacity(theme.isDark ? 0.20 : 0.12),
+                            in: RoundedRectangle(cornerRadius: LGConcentric.radius(outer: effectiveRadius, padding: 6), style: .continuous)
+                        )
                         .accessibilityHidden(true)
                 }
 
@@ -243,12 +349,7 @@ public struct LGStatisticCard: View {
                 Spacer(minLength: LG.Space.xs)
 
                 if let trend {
-                    LGStatusChip(
-                        text: trend.displayText,
-                        tint: trendColor(for: trend),
-                        systemImage: trend.symbolName,
-                        compact: true
-                    )
+                    trendBadge(for: trend)
                 }
             }
 
@@ -258,11 +359,17 @@ public struct LGStatisticCard: View {
                 prefix: prefix,
                 suffix: suffix,
                 formatter: formatter,
-                font: .system(size: config.scaledFont(valueFontSize), weight: .semibold, design: .rounded),
-                tint: .primary
+                font: .system(size: config.scaledFont(valueFontSize), weight: .semibold, design: config.fontDesign == .default ? .rounded : config.fontDesign),
+                tint: .primary,
+                animatesOnAppear: animatesOnAppear
             )
             .lineLimit(1)
             .minimumScaleFactor(0.75)
+
+            if let sparkline, sparkline.count >= 2 {
+                LGSparkline(values: sparkline, tint: resolvedTint, highlightsLast: true)
+                    .frame(height: 30)
+            }
 
             if let caption, !caption.isEmpty {
                 Text(caption)
@@ -275,10 +382,55 @@ public struct LGStatisticCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
 
-        if overrides.glassElevation == true {
-            cardBody.lgCard(radius: radius, tint: tint ?? overrides.tint)
-        } else {
-            cardBody.lgSolidSurface(surfaceLevel, radius: radius)
+        Group {
+            if usesOpticalGlass {
+                if radiusResolution.explicitOverride != nil {
+                    cardBody.background {
+                        Color.clear.lgCard(radius: LG.Radius.md, tint: tint ?? overrides.tint, elevated: isHovered)
+                            .environment(\.lgComponentConfig, cardConfig)
+                    }
+                } else {
+                    cardBody.lgCard(radius: LG.Radius.md, tint: tint ?? overrides.tint, elevated: isHovered)
+                }
+            } else if let customRadius = radiusResolution.explicitOverride {
+                let solidConfig: LGComponentConfig = {
+                    var next = config
+                    next.corners = .standard
+                    return next
+                }()
+                cardBody.background {
+                    Color.clear.lgSolidSurface(surfaceLevel, radius: customRadius)
+                        .environment(\.lgComponentConfig, solidConfig)
+                }
+            } else {
+                cardBody.lgSolidSurface(surfaceLevel, radius: LG.Radius.md)
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.30 : 0.78),
+                            Color.clear,
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    ),
+                    lineWidth: config.borderWidth(0.8)
+                )
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .offset(y: isHovered && allowsMotion ? -1.5 : 0)
+        .animation(hoverAnimation, value: isHovered)
+        .onHover { next in
+            if next {
+                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                if !isHovered { isHovered = true }
+            } else if isHovered {
+                isHovered = false
+            }
         }
     }
 }
@@ -351,11 +503,15 @@ public struct LGGauge: View {
     public var showsTicks: Bool
     public var tickCount: Int
     public var indicatorStyle: IndicatorStyle
+    public var animatesOnAppear: Bool
+
+    @State private var appeared = false
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         value: Double,
@@ -370,7 +526,8 @@ public struct LGGauge: View {
         stops: [LGGaugeStop]? = nil,
         showsTicks: Bool = false,
         tickCount: Int = 9,
-        indicatorStyle: IndicatorStyle = .endCap
+        indicatorStyle: IndicatorStyle = .endCap,
+        animatesOnAppear: Bool = false
     ) {
         self.value = value
         self.range = range
@@ -385,6 +542,7 @@ public struct LGGauge: View {
         self.showsTicks = showsTicks
         self.tickCount = max(2, tickCount)
         self.indicatorStyle = indicatorStyle
+        self.animatesOnAppear = animatesOnAppear
     }
 
     private var progress: Double {
@@ -402,11 +560,7 @@ public struct LGGauge: View {
             let sorted = stops.sorted { $0.fraction < $1.fraction }
             return sorted.last(where: { $0.fraction <= progress })?.color ?? sorted[0].color
         }
-        switch LGGaugeMath.thresholdBand(fraction: progress) {
-        case 2: return theme.danger
-        case 1: return theme.warning
-        default: return theme.success
-        }
+        return theme.accent
     }
 
     private var resolvedValueText: String {
@@ -417,58 +571,109 @@ public struct LGGauge: View {
         return LGRollingNumber.format(value, precision: abs(value.truncatingRemainder(dividingBy: 1)) < 0.01 ? 0 : 1)
     }
 
-    private var resolvedAnimation: Animation? {
-        let scale = overrides.resolvedAnimationScale()
-        guard !reduceMotion, config.motion != .instant, scale > 0 else { return nil }
-        return .spring(response: 0.42 * scale, dampingFraction: 0.86)
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
     }
 
-    private var arcColors: [Color] {
+    private var resolvedAnimation: Animation? {
+        guard allowsMotion else { return nil }
+        let scale = overrides.resolvedAnimationScale()
+        return .spring(
+            response: max(0.32, config.motion.response * 1.6) * scale,
+            dampingFraction: max(0.76, config.motion.damping)
+        )
+    }
+
+    /// Maps gradient stops cleanly along `startAngle...endAngle` with the wrap seam centered in the empty gap
+    /// so rounded end-caps never bleed the opposite endpoint color.
+    private func arcAngularGradient(center: CGPoint, frameSize: CGSize) -> AngularGradient {
+        let clampedSweep = min(360, max(1, sweepDegrees))
+        let halfGap = (360.0 - clampedSweep) * 0.5
+        let gradientStart = Angle.degrees(startAngle.degrees - halfGap)
+        let gradientEnd = Angle.degrees(gradientStart.degrees + 360.0)
+        let mappedStops: [Gradient.Stop]
         if let stops, stops.count >= 2 {
-            return stops.sorted { $0.fraction < $1.fraction }.map(\.color)
+            let sorted = stops.sorted { $0.fraction < $1.fraction }
+            mappedStops = sorted.map { stop in
+                let loc = (halfGap + stop.fraction * clampedSweep) / 360.0
+                return Gradient.Stop(color: stop.color, location: min(1, max(0, loc)))
+            }
+        } else {
+            let startLoc = halfGap / 360.0
+            let endLoc = (halfGap + clampedSweep) / 360.0
+            let isDefaultAccent = (stops == nil || stops?.isEmpty == true) && tint == nil && overrides.tint == nil
+            mappedStops = [
+                Gradient.Stop(color: isDefaultAccent ? theme.accentSecondary : activeColor.opacity(0.80), location: startLoc),
+                Gradient.Stop(color: isDefaultAccent ? theme.accent : activeColor, location: endLoc),
+            ]
         }
-        return [activeColor.opacity(0.75), activeColor]
+        return AngularGradient(
+            gradient: Gradient(stops: mappedStops),
+            center: UnitPoint(
+                x: frameSize.width > 0 ? center.x / frameSize.width : 0.5,
+                y: frameSize.height > 0 ? center.y / frameSize.height : 0.5
+            ),
+            startAngle: gradientStart,
+            endAngle: gradientEnd
+        )
     }
 
     public var body: some View {
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        let isDark = theme.isDark
         let radius = (size - lineWidth) / 2
-        let center = CGPoint(x: size / 2, y: size / 2)
-        let currentAngle = LGGaugeMath.angle(for: progress, start: startAngle, end: endAngle)
         let isSemicircle = sweepDegrees <= 185
+        let frameHeight: CGFloat = isSemicircle ? (radius + lineWidth + 14) : size
+        let arcCenter = CGPoint(x: size / 2, y: isSemicircle ? (radius + lineWidth / 2 + 2) : size / 2)
+        let displayedProgress = (!animatesOnAppear || appeared || !allowsMotion) ? progress : 0
+        let currentAngle = LGGaugeMath.angle(for: displayedProgress, start: startAngle, end: endAngle)
+        let trackEndAngle = Angle.degrees(startAngle.degrees + sweepDegrees)
+        let frameSize = CGSize(width: size, height: frameHeight)
 
         ZStack {
             // Background track
-            LGArcShape(startAngle: startAngle, endAngle: endAngle)
+            LGArcShape(center: arcCenter, radius: radius, startAngle: startAngle, endAngle: trackEndAngle)
                 .stroke(
-                    Color.primary.opacity(theme.isDark ? 0.14 : 0.09),
+                    usesGlass
+                        ? Color.primary.opacity(isDark ? 0.13 : 0.08)
+                        : Color.primary.opacity(isDark ? 0.16 : 0.11),
                     style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
 
             // Active progress arc
-            if progress > 0.001 {
-                LGArcShape(startAngle: startAngle, endAngle: currentAngle)
+            if usesGlass {
+                LGArcShape(center: arcCenter, radius: radius, startAngle: startAngle, endAngle: currentAngle)
                     .stroke(
-                        LinearGradient(colors: arcColors, startPoint: .leading, endPoint: .trailing),
+                        arcAngularGradient(center: arcCenter, frameSize: frameSize),
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
+                    .shadow(color: activeColor.opacity(0.34 * config.shadowIntensity), radius: 6, y: 1)
+                    .opacity(displayedProgress > 0.001 ? 1 : 0)
+            } else {
+                LGArcShape(center: arcCenter, radius: radius, startAngle: startAngle, endAngle: currentAngle)
+                    .stroke(
+                        activeColor,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .opacity(displayedProgress > 0.001 ? 1 : 0)
             }
 
             // Optional radial tick marks
             if showsTicks {
                 Canvas { context, _ in
-                    let innerR = radius - lineWidth * 0.82
+                    let innerR = radius - lineWidth * 0.84
                     let outerR = radius - lineWidth * 0.56
                     for idx in 0..<tickCount {
                         let frac = Double(idx) / Double(tickCount - 1)
                         let rad = LGGaugeMath.angle(for: frac, start: startAngle, end: endAngle).radians
-                        let p1 = CGPoint(x: center.x + CGFloat(cos(rad)) * innerR, y: center.y + CGFloat(sin(rad)) * innerR)
-                        let p2 = CGPoint(x: center.x + CGFloat(cos(rad)) * outerR, y: center.y + CGFloat(sin(rad)) * outerR)
+                        let p1 = CGPoint(x: arcCenter.x + CGFloat(cos(rad)) * innerR, y: arcCenter.y + CGFloat(sin(rad)) * innerR)
+                        let p2 = CGPoint(x: arcCenter.x + CGFloat(cos(rad)) * outerR, y: arcCenter.y + CGFloat(sin(rad)) * outerR)
                         var tickPath = Path()
                         tickPath.move(to: p1)
                         tickPath.addLine(to: p2)
                         context.stroke(
                             tickPath,
-                            with: .color(Color.primary.opacity(frac <= progress ? 0.55 : 0.22)),
+                            with: .color(Color.primary.opacity(frac <= displayedProgress ? 0.58 : 0.22)),
                             lineWidth: idx == 0 || idx == tickCount - 1 ? 1.5 : 1.0
                         )
                     }
@@ -476,46 +681,66 @@ public struct LGGauge: View {
                 .allowsHitTesting(false)
             }
 
-            // End-cap dot indicator
-            if indicatorStyle == .endCap || indicatorStyle == .both {
-                let rad = currentAngle.radians
-                let tipX = center.x + CGFloat(cos(rad)) * radius
-                let tipY = center.y + CGFloat(sin(rad)) * radius
-                Circle()
-                    .fill(theme.windowBase)
-                    .frame(width: max(6, lineWidth * 0.56), height: max(6, lineWidth * 0.56))
-                    .overlay {
-                        Circle().strokeBorder(activeColor, lineWidth: 2)
-                    }
-                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
-                    .position(x: tipX, y: tipY)
-            }
-
-            // Needle indicator
+            // Outer-band pointer needle (never crosses center readout or collides with end-cap dot)
             if indicatorStyle == .needle || indicatorStyle == .both {
-                let rad = currentAngle.radians
-                let needleLength = max(12, radius - lineWidth * 0.9)
-                Path { path in
-                    path.move(to: center)
-                    path.addLine(to: CGPoint(
-                        x: center.x + CGFloat(cos(rad)) * needleLength,
-                        y: center.y + CGFloat(sin(rad)) * needleLength
-                    ))
+                let innerR = max(lineWidth * 0.8, radius - lineWidth * 1.15)
+                let outerR = indicatorStyle == .both ? max(innerR + 4, radius - lineWidth * 0.55) : radius
+                let needleShape = LGGaugeNeedleShape(
+                    center: arcCenter,
+                    innerRadius: innerR,
+                    outerRadius: outerR,
+                    angle: currentAngle,
+                    halfWidth: max(2.0, lineWidth * 0.18)
+                )
+                if usesGlass {
+                    needleShape
+                        .fill(activeColor)
+                        .overlay {
+                            needleShape.stroke(Color.white.opacity(isDark ? 0.72 : 0.92), lineWidth: 1.2)
+                        }
+                        .shadow(color: Color.black.opacity(0.14 * config.shadowIntensity), radius: 2, y: 1)
+                        .allowsHitTesting(false)
+                } else {
+                    needleShape
+                        .fill(activeColor)
+                        .overlay {
+                            needleShape.stroke(theme.windowBase, lineWidth: 1.2)
+                        }
+                        .allowsHitTesting(false)
                 }
-                .stroke(activeColor, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                Circle()
-                    .fill(activeColor)
-                    .frame(width: 7, height: 7)
-                    .overlay { Circle().strokeBorder(theme.windowBase, lineWidth: 1.5) }
-                    .position(center)
             }
 
-            // Center metric readout
+            // Minimal end-cap dot indicator riding cleanly along the circular arc
+            if indicatorStyle == .endCap || indicatorStyle == .both {
+                let dotRadius = max(3, lineWidth * 0.30)
+                let capShape = LGGaugeEndCapShape(center: arcCenter, radius: radius, angle: currentAngle, dotRadius: dotRadius)
+                if usesGlass {
+                    capShape
+                        .fill(Color.white)
+                        .overlay {
+                            capShape.stroke(activeColor, lineWidth: 2)
+                        }
+                        .shadow(color: Color.black.opacity(0.14 * config.shadowIntensity), radius: 2, y: 1)
+                        .opacity(displayedProgress > 0.005 ? 1 : 0)
+                        .allowsHitTesting(false)
+                } else {
+                    capShape
+                        .fill(Color.white)
+                        .overlay {
+                            capShape.stroke(activeColor, lineWidth: 2)
+                        }
+                        .opacity(displayedProgress > 0.005 ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+
+            // Center metric readout unobstructed inside the dial
             VStack(spacing: 2) {
                 Text(resolvedValueText)
-                    .font(.system(size: config.scaledFont(size * 0.18), weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(.system(size: config.scaledFont(size * 0.18), weight: .semibold, design: config.fontDesign == .default ? .rounded : config.fontDesign).monospacedDigit())
                     .foregroundStyle(.primary)
-                    .contentTransition(reduceMotion ? .identity : .numericText(value: value))
+                    .contentTransition(allowsMotion ? .numericText(value: value) : .identity)
+                    .animation(resolvedAnimation, value: value)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if let label, !label.isEmpty {
@@ -525,11 +750,21 @@ public struct LGGauge: View {
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, lineWidth + 6)
-            .offset(y: isSemicircle ? size * 0.12 : (indicatorStyle == .needle || indicatorStyle == .both ? size * 0.22 : 0))
+            .padding(.horizontal, lineWidth + 10)
+            .offset(y: isSemicircle ? 10 : 2)
         }
-        .frame(width: size, height: isSemicircle ? size * 0.66 : size)
-        .animation(resolvedAnimation, value: progress)
+        .frame(width: size, height: frameHeight)
+        .animation(resolvedAnimation, value: displayedProgress)
+        .onAppear {
+            guard animatesOnAppear, !appeared else { return }
+            if allowsMotion {
+                withAnimation(resolvedAnimation) {
+                    appeared = true
+                }
+            } else {
+                appeared = true
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label ?? LGStrings.text("lg.kit.gauge.label", defaultValue: "仪表读数"))
         .accessibilityValue(resolvedValueText)
@@ -537,6 +772,8 @@ public struct LGGauge: View {
 }
 
 private struct LGArcShape: Shape {
+    var center: CGPoint
+    var radius: CGFloat
     var startAngle: Angle
     var endAngle: Angle
 
@@ -546,8 +783,6 @@ private struct LGArcShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = min(rect.width, rect.height) / 2
         var path = Path()
         path.addArc(
             center: center,
@@ -556,6 +791,72 @@ private struct LGArcShape: Shape {
             endAngle: endAngle,
             clockwise: false
         )
+        return path
+    }
+}
+
+private struct LGGaugeEndCapShape: Shape {
+    var center: CGPoint
+    var radius: CGFloat
+    var angle: Angle
+    var dotRadius: CGFloat
+
+    var animatableData: Double {
+        get { angle.degrees }
+        set { angle = .degrees(newValue) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let rad = angle.radians
+        let tip = CGPoint(
+            x: center.x + CGFloat(cos(rad)) * radius,
+            y: center.y + CGFloat(sin(rad)) * radius
+        )
+        return Path(ellipseIn: CGRect(
+            x: tip.x - dotRadius,
+            y: tip.y - dotRadius,
+            width: dotRadius * 2,
+            height: dotRadius * 2
+        ))
+    }
+}
+
+/// Outer-band radial pointer needle riding along the ring perimeter so center readouts stay unobstructed.
+private struct LGGaugeNeedleShape: Shape {
+    var center: CGPoint
+    var innerRadius: CGFloat
+    var outerRadius: CGFloat
+    var angle: Angle
+    var halfWidth: CGFloat
+
+    var animatableData: Double {
+        get { angle.degrees }
+        set { angle = .degrees(newValue) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let rad = angle.radians
+        let dx = CGFloat(cos(rad))
+        let dy = CGFloat(sin(rad))
+        let px = -dy
+        let py = dx
+
+        let tip = CGPoint(x: center.x + dx * outerRadius, y: center.y + dy * outerRadius)
+        let baseCenter = CGPoint(x: center.x + dx * innerRadius, y: center.y + dy * innerRadius)
+        let baseLeft = CGPoint(x: baseCenter.x + px * halfWidth, y: baseCenter.y + py * halfWidth)
+        let baseRight = CGPoint(x: baseCenter.x - px * halfWidth, y: baseCenter.y - py * halfWidth)
+
+        var path = Path()
+        path.move(to: tip)
+        path.addLine(to: baseLeft)
+        path.addQuadCurve(
+            to: baseRight,
+            control: CGPoint(
+                x: baseCenter.x - dx * halfWidth * 0.9,
+                y: baseCenter.y - dy * halfWidth * 0.9
+            )
+        )
+        path.closeSubpath()
         return path
     }
 }
@@ -623,25 +924,29 @@ public struct LGActivityRings: View {
     public var ringWidth: CGFloat?
     public var ringSpacing: CGFloat
     public var showsLegend: Bool
+    public var animatesOnAppear: Bool
 
     @State private var appeared = false
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         rings: [LGActivityRingItem],
         size: CGFloat = 112,
         ringWidth: CGFloat? = nil,
         ringSpacing: CGFloat = 3,
-        showsLegend: Bool = false
+        showsLegend: Bool = false,
+        animatesOnAppear: Bool = false
     ) {
         self.rings = rings
         self.size = max(48, size)
         self.ringWidth = ringWidth
         self.ringSpacing = max(1, ringSpacing)
         self.showsLegend = showsLegend
+        self.animatesOnAppear = animatesOnAppear
     }
 
     private var effectiveRingWidth: CGFloat {
@@ -666,13 +971,15 @@ public struct LGActivityRings: View {
 
     public var body: some View {
         let strokeW = effectiveRingWidth
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+        let isDark = theme.isDark
 
         HStack(spacing: LG.Space.md) {
             ZStack {
                 ForEach(Array(rings.enumerated()), id: \.element.id) { index, ring in
                     let inset = CGFloat(index) * (strokeW + ringSpacing)
                     let diameter = max(strokeW * 2, size - inset * 2)
-                    singleRing(ring, diameter: diameter, strokeWidth: strokeW)
+                    singleRing(ring, diameter: diameter, strokeWidth: strokeW, usesGlass: usesGlass, isDark: isDark)
                 }
             }
             .frame(width: size, height: size)
@@ -682,15 +989,21 @@ public struct LGActivityRings: View {
                     ForEach(rings) { ring in
                         let pct = Int((LGActivityRingMath.sanitizedProgress(ring.progress) * 100).rounded())
                         HStack(spacing: 6) {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [ring.startColor, ring.endColor],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                            if usesGlass {
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [ring.startColor, ring.endColor],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                )
-                                .frame(width: 8, height: 8)
+                                    .frame(width: 8, height: 8)
+                            } else {
+                                Circle()
+                                    .fill(ring.startColor)
+                                    .frame(width: 8, height: 8)
+                            }
                             Text(ring.label)
                                 .font(.system(size: config.scaledFont(11.5), weight: .medium, design: config.fontDesign))
                                 .foregroundStyle(.secondary)
@@ -704,7 +1017,8 @@ public struct LGActivityRings: View {
             }
         }
         .onAppear {
-            if reduceMotion || overrides.resolvedAnimationScale() == 0 {
+            guard animatesOnAppear, !appeared else { return }
+            if reduceMotion || config.motion == .instant || overrides.resolvedAnimationScale() == 0 {
                 appeared = true
             } else {
                 withAnimation(entranceAnimation) { appeared = true }
@@ -716,47 +1030,97 @@ public struct LGActivityRings: View {
     }
 
     @ViewBuilder
-    private func singleRing(_ ring: LGActivityRingItem, diameter: CGFloat, strokeWidth: CGFloat) -> some View {
-        let raw = appeared ? LGActivityRingMath.sanitizedProgress(ring.progress) : 0
+    private func singleRing(
+        _ ring: LGActivityRingItem,
+        diameter: CGFloat,
+        strokeWidth: CGFloat,
+        usesGlass: Bool,
+        isDark: Bool
+    ) -> some View {
+        let raw = (!animatesOnAppear || appeared || reduceMotion || config.motion == .instant || overrides.resolvedAnimationScale() == 0)
+            ? LGActivityRingMath.sanitizedProgress(ring.progress)
+            : 0
         let clampedFirstLap = min(1.0, raw)
         let overflowing = LGActivityRingMath.isOverflowing(raw)
         let overflowTip = overflowing ? LGActivityRingMath.remainderFraction(for: raw) : 0
-        let radius = (diameter - strokeWidth) / 2
+        let midDiameter = diameter - strokeWidth
+        let radius = midDiameter / 2
         let gradient = AngularGradient(
-            gradient: Gradient(colors: [ring.startColor, ring.endColor, ring.startColor]),
+            gradient: Gradient(stops: [
+                .init(color: ring.startColor, location: 0.0),
+                .init(color: ring.endColor, location: 0.72),
+                .init(color: ring.endColor, location: 0.94),
+                .init(color: ring.startColor, location: 1.0),
+            ]),
             center: .center,
-            startAngle: .degrees(-90),
-            endAngle: .degrees(270)
+            startAngle: .degrees(0),
+            endAngle: .degrees(360)
         )
 
         ZStack {
-            Circle()
-                .stroke(ring.startColor.opacity(theme.isDark ? 0.20 : 0.16), lineWidth: strokeWidth)
-
-            if clampedFirstLap > 0.001 {
+            if usesGlass {
+                // Clean single-stroke quiet translucent ring track
                 Circle()
-                    .trim(from: 0, to: clampedFirstLap)
-                    .stroke(gradient, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
+                    .stroke(ring.startColor.opacity(isDark ? 0.18 : 0.13), lineWidth: strokeWidth)
 
-            if overflowing {
-                let tailStart = max(0, overflowTip - 0.18)
-                let tipAngle = Angle.degrees(-90 + overflowTip * 360)
-                Circle()
-                    .trim(from: tailStart, to: overflowTip)
-                    .stroke(ring.endColor, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .shadow(color: .black.opacity(0.32), radius: 3, x: 0, y: 0)
+                // Pure single-stroke smooth aurora angular gradient ring + soft diffused glow
+                if clampedFirstLap > 0.001 {
+                    Circle()
+                        .trim(from: 0, to: clampedFirstLap)
+                        .stroke(gradient, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: ring.endColor.opacity(0.34 * config.shadowIntensity), radius: 6, y: 1)
+                }
 
+                if overflowing {
+                    let tailStart = max(0, overflowTip - 0.18)
+                    let tipAngle = Angle.degrees(-90 + overflowTip * 360)
+                    Circle()
+                        .trim(from: tailStart, to: overflowTip)
+                        .stroke(ring.endColor, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: .black.opacity(0.22 * config.shadowIntensity), radius: 3, x: 0, y: 0)
+
+                    Circle()
+                        .fill(ring.endColor)
+                        .frame(width: strokeWidth, height: strokeWidth)
+                        .shadow(color: ring.endColor.opacity(0.32 * config.shadowIntensity), radius: 3, x: 0, y: 0)
+                        .offset(
+                            x: CGFloat(cos(tipAngle.radians)) * radius,
+                            y: CGFloat(sin(tipAngle.radians)) * radius
+                        )
+                }
+            } else {
+                // Flat neutral track + single-color solid ring (zero gradient, zero glow)
                 Circle()
-                    .fill(ring.endColor)
-                    .frame(width: strokeWidth, height: strokeWidth)
-                    .shadow(color: .black.opacity(0.28), radius: 2.5, x: 1, y: 1)
-                    .offset(
-                        x: CGFloat(cos(tipAngle.radians)) * radius,
-                        y: CGFloat(sin(tipAngle.radians)) * radius
-                    )
+                    .stroke(Color.primary.opacity(isDark ? 0.16 : 0.11), lineWidth: strokeWidth)
+
+                if clampedFirstLap > 0.001 {
+                    Circle()
+                        .trim(from: 0, to: clampedFirstLap)
+                        .stroke(ring.startColor, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+
+                if overflowing {
+                    let tailStart = max(0, overflowTip - 0.18)
+                    let tipAngle = Angle.degrees(-90 + overflowTip * 360)
+                    Circle()
+                        .trim(from: tailStart, to: overflowTip)
+                        .stroke(ring.endColor, style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+
+                    Circle()
+                        .fill(ring.endColor)
+                        .overlay {
+                            Circle().strokeBorder(theme.windowBase.opacity(0.45), lineWidth: config.borderWidth(0.6))
+                        }
+                        .frame(width: strokeWidth, height: strokeWidth)
+                        .offset(
+                            x: CGFloat(cos(tipAngle.radians)) * radius,
+                            y: CGFloat(sin(tipAngle.radians)) * radius
+                        )
+                }
             }
 
             if let systemImage = ring.systemImage, strokeWidth >= 9 {
@@ -767,7 +1131,7 @@ public struct LGActivityRings: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(width: diameter - strokeWidth, height: diameter - strokeWidth)
+        .frame(width: midDiameter, height: midDiameter)
         .animation(entranceAnimation, value: raw)
     }
 }
@@ -958,7 +1322,9 @@ public struct LGBadgeAnchor<Content: View>: View {
     public var offset: CGSize
     @ViewBuilder public let content: () -> Content
 
+    #if !os(macOS)
     @State private var pulseActive = false
+    #endif
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -997,6 +1363,13 @@ public struct LGBadgeAnchor<Content: View>: View {
                 if shouldShow {
                     ZStack {
                         if allowsPulse {
+                            #if os(macOS)
+                            LGPulseHaloLayerView(
+                                color: resolvedTint,
+                                duration: 1.4 * overrides.resolvedAnimationScale()
+                            )
+                            .frame(width: dot ? 10 : 18, height: dot ? 10 : 18)
+                            #else
                             Circle()
                                 .fill(resolvedTint.opacity(pulseActive ? 0 : 0.42))
                                 .frame(width: dot ? 10 : 18, height: dot ? 10 : 18)
@@ -1006,6 +1379,7 @@ public struct LGBadgeAnchor<Content: View>: View {
                                         pulseActive = true
                                     }
                                 }
+                            #endif
                         }
 
                         if dot {
@@ -1066,3 +1440,126 @@ public extension View {
         }
     }
 }
+
+#if os(macOS)
+/// CoreAnimation-backed pulse ring executing entirely on WindowServer's GPU Render Server
+/// so continuous badge pulses incur zero main-thread SwiftUI layout/body invalidation.
+private struct LGPulseHaloLayerView: NSViewRepresentable {
+    let color: Color
+    let duration: CFTimeInterval
+
+    final class PulseView: NSView {
+        private let haloLayer = CAShapeLayer()
+        private var currentColor: NSColor?
+        private var currentDuration: CFTimeInterval = 0
+        private var lastBounds: CGRect = .zero
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            let rootLayer = CALayer()
+            rootLayer.masksToBounds = false
+            haloLayer.opacity = 0
+            haloLayer.actions = [
+                "position": NSNull(),
+                "bounds": NSNull(),
+                "path": NSNull(),
+                "fillColor": NSNull(),
+            ]
+            rootLayer.addSublayer(haloLayer)
+            self.layer = rootLayer
+            self.wantsLayer = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            updateGeometryIfNeeded()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                applyFillColor()
+                if haloLayer.animation(forKey: "lg.badge.pulse") == nil, currentDuration > 0 {
+                    restartAnimation()
+                }
+            } else {
+                haloLayer.removeAnimation(forKey: "lg.badge.pulse")
+            }
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyFillColor()
+        }
+
+        func configure(color: NSColor, duration: CFTimeInterval) {
+            let safeDuration = max(0.2, duration)
+            let colorChanged = currentColor != color
+            let durationChanged = abs(currentDuration - safeDuration) > 0.001
+            currentColor = color
+            currentDuration = safeDuration
+            updateGeometryIfNeeded()
+            if colorChanged {
+                applyFillColor()
+            }
+            if window != nil, (durationChanged || haloLayer.animation(forKey: "lg.badge.pulse") == nil) {
+                restartAnimation()
+            }
+        }
+
+        private func applyFillColor() {
+            guard let color = currentColor else { return }
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                self.haloLayer.fillColor = color.cgColor
+            }
+        }
+
+        private func updateGeometryIfNeeded() {
+            guard bounds != lastBounds, bounds.width > 0, bounds.height > 0 else { return }
+            lastBounds = bounds
+            let rect = CGRect(origin: .zero, size: bounds.size)
+            haloLayer.bounds = rect
+            haloLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            haloLayer.path = CGPath(ellipseIn: rect, transform: nil)
+        }
+
+        private func restartAnimation() {
+            haloLayer.removeAnimation(forKey: "lg.badge.pulse")
+
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 1.0
+            scale.toValue = 2.1
+
+            let opacity = CABasicAnimation(keyPath: "opacity")
+            opacity.fromValue = 0.42
+            opacity.toValue = 0.0
+
+            let group = CAAnimationGroup()
+            group.animations = [scale, opacity]
+            group.duration = currentDuration
+            group.repeatCount = .infinity
+            group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            group.isRemovedOnCompletion = false
+
+            haloLayer.add(group, forKey: "lg.badge.pulse")
+        }
+    }
+
+    func makeNSView(context: Context) -> PulseView {
+        let view = PulseView()
+        view.configure(color: NSColor(color), duration: duration)
+        return view
+    }
+
+    func updateNSView(_ nsView: PulseView, context: Context) {
+        nsView.configure(color: NSColor(color), duration: duration)
+    }
+}
+#endif

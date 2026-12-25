@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useClickOutsideAndEscape } from '../core/hooks.ts';
+import { useClickOutsideAndEscape, usePresence } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { LGFuzzy } from '../core/math.ts';
 import { useLGTheme } from '../core/theme.tsx';
@@ -25,6 +25,8 @@ export function LGDialog({
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const presence = usePresence(isOpen, 180);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -34,12 +36,13 @@ export function LGDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!presence.mounted || typeof document === 'undefined') return null;
   const maxW = size === 'small' ? 380 : size === 'large' ? 760 : 540;
   return createPortal(
-    <div className="lg-modal-backdrop" onClick={onClose}>
+    <div className="lg-modal-backdrop" data-state={presence.state} onClick={onClose}>
       <div
-        className="lg-popover-glass"
+        className="lg-popover-glass lg-dialog-panel"
+        data-state={presence.state}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -49,7 +52,6 @@ export function LGDialog({
           maxWidth: maxW,
           borderRadius: 22,
           overflow: 'hidden',
-          animation: 'lg-pop-in 180ms var(--lg-motion-ease)',
         }}
       >
         <LGSheetTopBar title={title} onClose={onClose} />
@@ -80,6 +82,8 @@ export function LGDrawer({
   width?: number;
   children: React.ReactNode;
 }) {
+  const presence = usePresence(isOpen, 220);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -89,15 +93,18 @@ export function LGDrawer({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!presence.mounted || typeof document === 'undefined') return null;
   return createPortal(
     <div
       className="lg-modal-backdrop"
+      data-state={presence.state}
       onClick={onClose}
       style={{ justifyContent: edge === 'right' ? 'flex-end' : 'flex-start', padding: 10 }}
     >
       <div
-        className="lg-popover-glass"
+        className="lg-popover-glass lg-drawer-panel"
+        data-edge={edge}
+        data-state={presence.state}
         role="dialog"
         aria-modal="true"
         aria-label={title ?? '侧边抽屉'}
@@ -109,7 +116,6 @@ export function LGDrawer({
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          animation: edge === 'right' ? 'lg-slide-in-right 220ms var(--lg-motion-ease)' : 'lg-slide-in-left 220ms var(--lg-motion-ease)',
         }}
       >
         {title && <LGSheetTopBar title={title} onClose={onClose} />}
@@ -180,23 +186,36 @@ export function LGPopconfirm({
 }) {
   const { colors } = useLGTheme();
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
       <div onClick={() => setOpen((o) => !o)} style={{ display: 'inline-flex' }}>{trigger}</div>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
-          style={{ position: 'absolute', bottom: 'calc(100% + 8px)', left: '50%', transform: 'translateX(-50%)', zIndex: 90, width: 220, borderRadius: 14, padding: 12 }}
+          style={{
+            position: 'absolute',
+            bottom: 'calc(100% + 8px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 90,
+          }}
         >
-          <div className="lg-row" style={{ gap: 6, marginBottom: 10 }}>
-            <LGIcon name="warning" size={14} style={{ color: colors.warning }} />
-            <span style={{ fontSize: 12.5 }}>{title}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <LGButton size="small" onClick={() => setOpen(false)}>取消</LGButton>
-            <LGButton size="small" kind="prominent" tint={colors.danger} onClick={() => { onConfirm(); setOpen(false); }}>确定</LGButton>
+          <div
+            className="lg-popover-glass lg-popover-animated"
+            data-state={presence.state}
+            data-placement="top"
+            style={{ width: 220, borderRadius: 14, padding: 12 }}
+          >
+            <div className="lg-row" style={{ gap: 6, marginBottom: 10 }}>
+              <LGIcon name="warning" size={14} style={{ color: colors.warning }} />
+              <span style={{ fontSize: 12.5 }}>{title}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+              <LGButton size="small" onClick={() => setOpen(false)}>取消</LGButton>
+              <LGButton size="small" kind="prominent" tint={colors.danger} onClick={() => { onConfirm(); setOpen(false); }}>确定</LGButton>
+            </div>
           </div>
         </div>
       )}
@@ -214,14 +233,16 @@ export function LGPopover({
   width?: number;
 }) {
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
   return (
     <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
       <div onClick={() => setOpen((o) => !o)} style={{ display: 'inline-flex' }}>{trigger}</div>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 80, width, borderRadius: 14, padding: 12 }}
         >
           {content}
@@ -320,6 +341,8 @@ export function LGCommandPalette({
       .sort((a, b) => b.score - a.score);
   }, [query, items]);
 
+  const presence = usePresence(isOpen, 160);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query, isOpen]);
@@ -345,79 +368,81 @@ export function LGCommandPalette({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, ranked, activeIndex, onClose]);
 
-  if (!isOpen) return null;
+  if (!presence.mounted || typeof document === 'undefined') return null;
   return createPortal(
-    <div className="lg-modal-backdrop" onClick={onClose} style={{ alignItems: 'flex-start', paddingTop: '14vh' }}>
-      <LGGlassSurface
-        variant="regular"
-        cornerRadius={20}
-        padding={0}
-        onClick={undefined}
-        style={{ width: '100%', maxWidth: 560, overflow: 'hidden', animation: 'lg-pop-in 150ms var(--lg-motion-ease)' }}
-      >
-        <div role="dialog" aria-modal="true" aria-label="命令面板" onClick={(e) => e.stopPropagation()}>
-          <div className="lg-row" style={{ padding: '12px 16px', gap: 10, borderBottom: '0.5px solid color-mix(in srgb, var(--lg-fg) 10%, transparent)' }}>
-            <LGIcon name="search" size={16} style={{ color: 'var(--lg-fg-muted)' }} />
-            <input
-              autoFocus
-              className="lg-input-el"
-              value={query}
-              placeholder={placeholder}
-              onChange={(e) => setQuery(e.target.value)}
-              style={{ fontSize: 15 }}
-            />
-            <span className="lg-text-caption lg-subtle" style={{ padding: '2px 6px', borderRadius: 6, background: 'color-mix(in srgb, var(--lg-fg) 7%, transparent)' }}>ESC</span>
-          </div>
-          <div style={{ maxHeight: 340, overflowY: 'auto', padding: 8 }}>
-            {ranked.length === 0 ? (
-              <div className="lg-subtle" style={{ padding: 28, textAlign: 'center', fontSize: 13 }}>未找到匹配指令</div>
-            ) : (
-              ranked.map((row, idx) => {
-                const selected = idx === activeIndex;
-                return (
-                  <button
-                    key={row.item.id}
-                    type="button"
-                    className="lg-sidebar-item"
-                    data-selected={selected ? 'true' : 'false'}
-                    onPointerMove={() => setActiveIndex(idx)}
-                    onClick={() => {
-                      row.item.action();
-                      onClose();
-                      setQuery('');
-                    }}
-                    style={{ padding: '9px 12px', gap: 10 }}
-                  >
-                    <LGIcon name={row.item.icon} size={15} style={{ color: selected ? colors.accent : undefined }} />
-                    <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                      <div style={{ fontWeight: 600 }}>
-                        {row.indices.length > 0
-                          ? [...row.item.title].map((ch, ci) =>
-                              row.indices.includes(ci) ? (
-                                <mark key={ci} style={{ background: 'transparent', color: colors.accent, fontWeight: 800, textDecoration: 'underline' }}>{ch}</mark>
-                              ) : (
-                                <span key={ci}>{ch}</span>
+    <div className="lg-modal-backdrop" data-state={presence.state} onClick={onClose} style={{ alignItems: 'flex-start', paddingTop: '14vh' }}>
+      <div className="lg-dialog-panel" data-state={presence.state} style={{ width: '100%', maxWidth: 560 }}>
+        <LGGlassSurface
+          variant="regular"
+          cornerRadius={20}
+          padding={0}
+          onClick={undefined}
+          style={{ width: '100%', overflow: 'hidden' }}
+        >
+          <div role="dialog" aria-modal="true" aria-label="命令面板" onClick={(e) => e.stopPropagation()}>
+            <div className="lg-row" style={{ padding: '12px 16px', gap: 10, borderBottom: '0.5px solid color-mix(in srgb, var(--lg-fg) 10%, transparent)' }}>
+              <LGIcon name="search" size={16} style={{ color: 'var(--lg-fg-muted)' }} />
+              <input
+                autoFocus
+                className="lg-input-el"
+                value={query}
+                placeholder={placeholder}
+                onChange={(e) => setQuery(e.target.value)}
+                style={{ fontSize: 15 }}
+              />
+              <span className="lg-text-caption lg-subtle" style={{ padding: '2px 6px', borderRadius: 6, background: 'color-mix(in srgb, var(--lg-fg) 7%, transparent)' }}>ESC</span>
+            </div>
+            <div style={{ maxHeight: 340, overflowY: 'auto', padding: 8 }}>
+              {ranked.length === 0 ? (
+                <div className="lg-subtle" style={{ padding: 28, textAlign: 'center', fontSize: 13 }}>未找到匹配指令</div>
+              ) : (
+                ranked.map((row, idx) => {
+                  const selected = idx === activeIndex;
+                  return (
+                    <button
+                      key={row.item.id}
+                      type="button"
+                      className="lg-sidebar-item lg-focusable"
+                      data-selected={selected ? 'true' : 'false'}
+                      onPointerMove={() => setActiveIndex(idx)}
+                      onClick={() => {
+                        row.item.action();
+                        onClose();
+                        setQuery('');
+                      }}
+                      style={{ padding: '9px 12px', gap: 10 }}
+                    >
+                      <LGIcon name={row.item.icon} size={15} style={{ color: selected ? colors.accent : undefined }} />
+                      <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                        <div style={{ fontWeight: 600 }}>
+                          {row.indices.length > 0
+                            ? [...row.item.title].map((ch, ci) =>
+                                row.indices.includes(ci) ? (
+                                  <mark key={ci} style={{ background: 'transparent', color: colors.accent, fontWeight: 800, textDecoration: 'underline' }}>{ch}</mark>
+                                ) : (
+                                  <span key={ci}>{ch}</span>
+                                )
                               )
-                            )
-                          : row.item.title}
+                            : row.item.title}
+                        </div>
+                        {row.item.subtitle && <div className="lg-text-caption lg-muted">{row.item.subtitle}</div>}
                       </div>
-                      {row.item.subtitle && <div className="lg-text-caption lg-muted">{row.item.subtitle}</div>}
-                    </div>
-                    <span className="lg-text-caption lg-subtle">{row.item.shortcut ?? row.item.category}</span>
-                  </button>
-                );
-              })
-            )}
+                      <span className="lg-text-caption lg-subtle">{row.item.shortcut ?? row.item.category}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="lg-row" style={{ padding: '8px 14px', fontSize: 11, color: 'var(--lg-fg-subtle)', borderTop: '0.5px solid color-mix(in srgb, var(--lg-fg) 8%, transparent)' }}>
+              <span>↑↓ 选择</span>
+              <span>↵ 执行</span>
+              <span>Esc 关闭</span>
+              <div className="lg-spacer" />
+              <span className="lg-tabular">{ranked.length} 项</span>
+            </div>
           </div>
-          <div className="lg-row" style={{ padding: '8px 14px', fontSize: 11, color: 'var(--lg-fg-subtle)', borderTop: '0.5px solid color-mix(in srgb, var(--lg-fg) 8%, transparent)' }}>
-            <span>↑↓ 选择</span>
-            <span>↵ 执行</span>
-            <span>Esc 关闭</span>
-            <div className="lg-spacer" />
-            <span className="lg-tabular">{ranked.length} 项</span>
-          </div>
-        </div>
-      </LGGlassSurface>
+        </LGGlassSurface>
+      </div>
     </div>,
     document.body
   );
@@ -477,18 +502,22 @@ export function LGImageLightbox({
   alt?: string;
   onClose: () => void;
 }) {
+  const presence = usePresence(isOpen, 180);
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const startRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!presence.mounted) {
       setScale(1);
       setPan({ x: 0, y: 0 });
       setDragging(false);
-      return;
     }
+  }, [presence.mounted]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -496,59 +525,59 @@ export function LGImageLightbox({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!presence.mounted || typeof document === 'undefined') return null;
   return createPortal(
     <div
       className="lg-modal-backdrop"
+      data-state={presence.state}
       role="dialog"
       aria-modal="true"
       aria-label={alt}
       style={{ background: 'rgba(6, 8, 14, 0.82)', cursor: dragging ? 'grabbing' : 'zoom-out' }}
-      onClick={() => {
-        setScale(1);
-        setPan({ x: 0, y: 0 });
-        onClose();
-      }}
+      onClick={onClose}
     >
-      <img
-        src={src}
-        alt={alt}
-        draggable={false}
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={() => {
-          setScale((s) => (s > 1.1 ? 1 : 2));
-          setPan({ x: 0, y: 0 });
-        }}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          setDragging(true);
-          startRef.current = { x: e.clientX, y: e.clientY, ox: pan.x, oy: pan.y };
-        }}
-        onPointerMove={(e) => {
-          if (!dragging || !startRef.current) return;
-          setPan({
-            x: startRef.current.ox + (e.clientX - startRef.current.x),
-            y: startRef.current.oy + (e.clientY - startRef.current.y),
-          });
-        }}
-        onPointerUp={(e) => {
-          setDragging(false);
-          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-        }}
-        onPointerCancel={(e) => {
-          setDragging(false);
-          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-        }}
-        style={{
-          maxWidth: '86vw',
-          maxHeight: '82vh',
-          borderRadius: 12,
-          transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
-          cursor: dragging ? 'grabbing' : 'grab',
-          userSelect: 'none',
-        }}
-      />
+      <div className="lg-dialog-panel" data-state={presence.state} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <img
+          src={src}
+          alt={alt}
+          draggable={false}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={() => {
+            setScale((s) => (s > 1.1 ? 1 : 2));
+            setPan({ x: 0, y: 0 });
+          }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDragging(true);
+            startRef.current = { x: e.clientX, y: e.clientY, ox: pan.x, oy: pan.y };
+          }}
+          onPointerMove={(e) => {
+            if (!dragging || !startRef.current) return;
+            setPan({
+              x: startRef.current.ox + (e.clientX - startRef.current.x),
+              y: startRef.current.oy + (e.clientY - startRef.current.y),
+            });
+          }}
+          onPointerUp={(e) => {
+            setDragging(false);
+            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+          }}
+          onPointerCancel={(e) => {
+            setDragging(false);
+            try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+          }}
+          style={{
+            maxWidth: '86vw',
+            maxHeight: '82vh',
+            borderRadius: 12,
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
+            transition: dragging ? 'none' : 'transform 220ms var(--lg-motion-ease)',
+            cursor: dragging ? 'grabbing' : 'grab',
+            userSelect: 'none',
+          }}
+        />
+      </div>
     </div>,
     document.body
   );

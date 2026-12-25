@@ -1,8 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { usePresence } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
-import { LGDockMath, parsePageInput } from '../core/math.ts';
-import { scaledRadius } from '../core/spec.ts';
-import { useLGTheme } from '../core/theme.tsx';
+import { LGDockMath, parsePageInput, stepSegmentedValue } from '../core/math.ts';
+import {
+  resolveControlHeight,
+  resolveCornerRadius,
+  scaledRadius,
+} from '../core/spec.ts';
+import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGTooltip } from '../tooltips/Tooltip.tsx';
 import { LGGlassSurface } from '../surfaces/Surfaces.tsx';
 import { LGIconButton, LGFloatingActionButton } from '../controls/Buttons.tsx';
@@ -256,43 +261,109 @@ export function LGSheetTopBar({
   );
 }
 
-// MARK: - LGTabs
+// MARK: - LGTabs (with smoothly gliding underline indicator)
 
 export function LGTabs({
   items,
   activeKey,
   onChange,
+  tint,
+  className = '',
+  style,
 }: {
   items: ReadonlyArray<{ key: string; label: string; badge?: number; disabled?: boolean }>;
   activeKey: string;
   onChange: (key: string) => void;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
+  const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const tabHeight = overrides.controlHeight ? resolveControlHeight(undefined, overrides, 34) : undefined;
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const animatedRef = useRef(false);
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean; animated: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+    animated: false,
+  });
+
+  const activeIdx = items.findIndex((it) => it.key === activeKey);
+
+  const measure = useCallback(() => {
+    const activeEl = activeIdx >= 0 ? itemRefs.current[activeIdx] : null;
+    if (!activeEl) {
+      setIndicator((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const left = activeEl.offsetLeft;
+    const width = activeEl.offsetWidth;
+    if (width <= 0) return;
+    const shouldAnimate = animatedRef.current;
+    animatedRef.current = true;
+    setIndicator((prev) => {
+      if (prev.ready && prev.left === left && prev.width === width && prev.animated === shouldAnimate) {
+        return prev;
+      }
+      return { left, width, ready: true, animated: shouldAnimate };
+    });
+  }, [activeIdx]);
+
+  useLayoutEffect(() => {
+    measure();
+  }, [measure, items, config.fontScale, tabHeight]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [measure]);
+
   return (
-    <div style={{ display: 'flex', gap: 18, borderBottom: '0.6px solid color-mix(in srgb, var(--lg-fg) 10%, transparent)' }}>
-      {items.map((it) => {
+    <div
+      ref={listRef}
+      role="tablist"
+      className={`lg-tabs ${className}`}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          const next = stepSegmentedValue(
+            activeKey,
+            e.key === 'ArrowRight' ? 1 : -1,
+            items.map((it) => ({ value: it.key, isDisabled: it.disabled }))
+          );
+          if (next !== null) {
+            e.preventDefault();
+            onChange(next);
+          }
+        }
+      }}
+      style={{
+        ...({ '--lg-tab-tint': resolvedTint } as React.CSSProperties),
+        ...style,
+      }}
+    >
+      {items.map((it, idx) => {
         const active = it.key === activeKey;
         return (
           <button
             key={it.key}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
             type="button"
+            role="tab"
+            aria-selected={active}
             disabled={it.disabled}
             onClick={() => onChange(it.key)}
-            className="lg-focusable"
-            style={{
-              position: 'relative',
-              border: 'none',
-              background: 'none',
-              padding: '8px 2px 10px',
-              cursor: it.disabled ? 'not-allowed' : 'pointer',
-              opacity: it.disabled ? 0.45 : 1,
-              fontSize: 13,
-              fontWeight: active ? 650 : 480,
-              color: active ? colors.accent : 'var(--lg-fg-muted)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
+            className="lg-tab-btn lg-focusable"
+            data-active={active ? 'true' : 'false'}
+            style={tabHeight ? { height: tabHeight } : undefined}
           >
             <span>{it.label}</span>
             {it.badge !== undefined && (
@@ -300,22 +371,33 @@ export function LGTabs({
                 {it.badge}
               </span>
             )}
-            {active && (
+            {active && !indicator.ready && (
               <span
                 style={{
                   position: 'absolute',
                   left: 0,
                   right: 0,
-                  bottom: 0,
+                  bottom: -0.6,
                   height: 2,
                   borderRadius: 999,
-                  background: colors.accent,
+                  background: resolvedTint,
                 }}
               />
             )}
           </button>
         );
       })}
+      {indicator.ready && (
+        <span
+          aria-hidden="true"
+          className="lg-tabs-indicator"
+          data-animated={indicator.animated ? 'true' : 'false'}
+          style={{
+            width: indicator.width,
+            transform: `translate3d(${indicator.left}px, 0, 0)`,
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -325,12 +407,19 @@ export function LGTabs({
 export function LGBreadcrumb({
   items,
   onSelect,
+  className = '',
+  style,
 }: {
   items: ReadonlyArray<{ id: string; label: string; icon?: string }>;
   onSelect?: (id: string) => void;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const itemRadius = resolveCornerRadius(undefined, overrides, 6, config);
   return (
-    <nav aria-label="面包屑" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+    <nav aria-label="面包屑" className={className} style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', ...style }}>
       {items.map((it, idx) => {
         const last = idx === items.length - 1;
         return (
@@ -339,19 +428,10 @@ export function LGBreadcrumb({
               type="button"
               disabled={last}
               onClick={() => onSelect?.(it.id)}
-              className="lg-focusable"
+              className="lg-breadcrumb-item lg-focusable"
               style={{
-                border: 'none',
-                background: 'none',
-                padding: '2px 5px',
-                borderRadius: 6,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                fontSize: 12.5,
-                fontWeight: last ? 600 : 450,
-                color: last ? 'var(--lg-fg)' : 'var(--lg-fg-muted)',
-                cursor: last ? 'default' : 'pointer',
+                borderRadius: itemRadius,
+                ...(overrides.tint && !last ? { '--lg-accent': overrides.tint } as React.CSSProperties : undefined),
               }}
             >
               {it.icon && <LGIcon name={it.icon} size={13} />}
@@ -369,14 +449,23 @@ export function LGSteps({
   steps,
   current,
   onSelect,
+  tint,
+  className = '',
+  style,
 }: {
   steps: ReadonlyArray<{ id: string; title: string; subtitle?: string }>;
   current: number;
   onSelect?: (index: number) => void;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
+  const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const itemRadius = resolveCornerRadius(undefined, overrides, 10, config);
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', flexWrap: 'wrap' }}>
+    <div className={className} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, width: '100%', flexWrap: 'wrap', ...style }}>
       {steps.map((s, idx) => {
         const done = idx < current;
         const active = idx === current;
@@ -385,17 +474,9 @@ export function LGSteps({
             <button
               type="button"
               onClick={() => onSelect?.(idx)}
-              className="lg-focusable"
-              style={{
-                border: 'none',
-                background: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: onSelect ? 'pointer' : 'default',
-                padding: 2,
-                textAlign: 'left',
-              }}
+              className="lg-step-btn lg-focusable"
+              data-interactive={onSelect ? 'true' : 'false'}
+              style={{ borderRadius: itemRadius }}
             >
               <span
                 className="lg-tabular"
@@ -411,7 +492,7 @@ export function LGSteps({
                   background: done
                     ? colors.success
                     : active
-                      ? colors.accent
+                      ? resolvedTint
                       : 'color-mix(in srgb, var(--lg-fg) 10%, transparent)',
                   color: done || active ? '#FFFFFF' : 'var(--lg-fg-muted)',
                 }}
@@ -431,7 +512,7 @@ export function LGSteps({
                   flex: 1,
                   minWidth: 20,
                   height: 1.5,
-                  marginTop: 12,
+                  marginTop: 15,
                   background: done ? colors.success : 'color-mix(in srgb, var(--lg-fg) 12%, transparent)',
                 }}
               />
@@ -452,6 +533,9 @@ export function LGPaginationBar({
   pageSize = 20,
   onPageChange,
   onPageSizeChange,
+  tint,
+  className = '',
+  style,
 }: {
   page: number;
   pageCount: number;
@@ -459,42 +543,51 @@ export function LGPaginationBar({
   pageSize?: number;
   onPageChange: (next: number) => void;
   onPageSizeChange?: (next: number) => void;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, usesDynamicGlass } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const pillRadius = overrides.cornerRadius ?? 999;
+  const btnH = overrides.controlHeight ? Math.max(22, overrides.controlHeight - 6) : 24;
   const [jump, setJump] = useState('');
   const total = Math.max(1, pageCount);
   const start = Math.max(1, Math.min(page - 2, total - 4));
   const pages = Array.from({ length: Math.min(5, total) }, (_, i) => start + i).filter((p) => p <= total);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+    <div
+      className={className}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 10,
+        ...({ '--lg-page-tint': resolvedTint } as React.CSSProperties),
+        ...style,
+      }}
+    >
       <span className="lg-text-caption lg-muted lg-tabular">
         共 {totalCount} 条 · 第 {page} / {total} 页
       </span>
-      <div className={usesDynamicGlass ? 'lg-floating-glass' : 'lg-subtle-fill'} data-tone="chrome" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 999 }}>
-        <LGIconButton icon="chevronLeft" label="上一页" tooltip="" size={24} cornerRadius={999} disabled={page <= 1} onClick={() => onPageChange(page - 1)} />
+      <div className={usesDynamicGlass ? 'lg-floating-glass' : 'lg-subtle-fill'} data-tone="chrome" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: pillRadius }}>
+        <LGIconButton icon="chevronLeft" label="上一页" tooltip="" size={btnH} tint={resolvedTint} cornerRadius={pillRadius} disabled={page <= 1} onClick={() => onPageChange(page - 1)} />
         {pages.map((p) => (
           <button
             key={p}
             type="button"
             onClick={() => onPageChange(p)}
-            className="lg-focusable lg-tabular"
-            style={{
-              minWidth: 26,
-              height: 24,
-              border: 'none',
-              borderRadius: 999,
-              fontSize: 12,
-              fontWeight: p === page ? 650 : 480,
-              cursor: 'pointer',
-              background: p === page ? `color-mix(in srgb, ${colors.accent} 22%, transparent)` : 'transparent',
-              color: p === page ? colors.accent : 'var(--lg-fg-muted)',
-            }}
+            className="lg-page-btn lg-focusable lg-tabular"
+            data-active={p === page ? 'true' : 'false'}
+            style={{ height: btnH, borderRadius: pillRadius }}
           >
             {p}
           </button>
         ))}
-        <LGIconButton icon="chevronRight" label="下一页" tooltip="" size={24} cornerRadius={999} disabled={page >= total} onClick={() => onPageChange(page + 1)} />
+        <LGIconButton icon="chevronRight" label="下一页" tooltip="" size={btnH} tint={resolvedTint} cornerRadius={pillRadius} disabled={page >= total} onClick={() => onPageChange(page + 1)} />
       </div>
       <div className="lg-row" style={{ gap: 6 }}>
         <span className="lg-text-caption lg-subtle">跳至</span>
@@ -510,14 +603,14 @@ export function LGPaginationBar({
               setJump('');
             }
           }}
-          style={{ width: 44, height: 24, textAlign: 'center', padding: '0 4px', fontSize: 11.5 }}
+          style={{ width: 44, height: btnH, textAlign: 'center', padding: '0 4px', fontSize: 11.5 }}
         />
         {onPageSizeChange && (
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="lg-subtle-fill"
-            style={{ height: 24, borderRadius: 6, fontSize: 11.5, padding: '0 6px', cursor: 'pointer' }}
+            className="lg-subtle-fill lg-page-select lg-focusable"
+            style={{ height: btnH }}
           >
             {[10, 20, 50].map((s) => (
               <option key={s} value={s}>{s} / 页</option>
@@ -551,6 +644,7 @@ export function LGDropdown({
 }) {
   const { colors } = useLGTheme();
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -562,11 +656,12 @@ export function LGDropdown({
   return (
     <div style={{ position: 'relative', display: 'inline-block' }}>
       <div onClick={() => setOpen((o) => !o)} style={{ display: 'inline-flex' }}>{trigger}</div>
-      {open && (
+      {presence.mounted && (
         <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 75 }} onClick={() => setOpen(false)} />
+          {open && <div style={{ position: 'fixed', inset: 0, zIndex: 75 }} onClick={() => setOpen(false)} />}
           <div
-            className="lg-popover-glass"
+            className="lg-popover-glass lg-popover-animated"
+            data-state={presence.state}
             style={{
               position: 'absolute',
               top: 'calc(100% + 6px)',
@@ -575,14 +670,13 @@ export function LGDropdown({
               minWidth: 168,
               borderRadius: 12,
               padding: 4,
-              animation: 'lg-pop-in 130ms var(--lg-motion-ease)',
             }}
           >
             {items.map((it) => (
               <button
                 key={it.id}
                 type="button"
-                className="lg-sidebar-item"
+                className="lg-sidebar-item lg-focusable"
                 onClick={() => {
                   setOpen(false);
                   it.onSelect();
@@ -618,9 +712,14 @@ export function LGMenu(props: { label: string; items: readonly LGMenuItem[] }) {
 // MARK: - LGBacktop, LGAnchor, LGAffixContainer
 
 export function LGBacktop({ visible, onClick }: { visible: boolean; onClick: () => void }) {
-  if (!visible) return null;
+  const presence = usePresence(visible, 160);
+  if (!presence.mounted) return null;
   return (
-    <div style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 70, animation: 'lg-pop-in 160ms var(--lg-motion-ease)' }}>
+    <div
+      className="lg-dialog-panel"
+      data-state={presence.state}
+      style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 70 }}
+    >
       <LGFloatingActionButton icon="arrowUp" label="回到顶部" size={40} onClick={onClick} />
     </div>
   );
@@ -630,14 +729,33 @@ export function LGAnchor({
   items,
   activeID,
   onSelect,
+  tint,
+  className = '',
+  style,
 }: {
   items: ReadonlyArray<{ id: string; title: string }>;
   activeID: string;
   onSelect: (id: string) => void;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, borderLeft: '1.5px solid color-mix(in srgb, var(--lg-fg) 10%, transparent)', paddingLeft: 10 }}>
+    <div
+      className={className}
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        borderLeft: '1.5px solid color-mix(in srgb, var(--lg-fg) 10%, transparent)',
+        paddingLeft: 8,
+        ...({ '--lg-anchor-tint': resolvedTint } as React.CSSProperties),
+        ...style,
+      }}
+    >
       {items.map((it) => {
         const active = it.id === activeID;
         return (
@@ -645,16 +763,8 @@ export function LGAnchor({
             key={it.id}
             type="button"
             onClick={() => onSelect(it.id)}
-            style={{
-              border: 'none',
-              background: 'none',
-              textAlign: 'left',
-              padding: '3px 0',
-              fontSize: 12,
-              fontWeight: active ? 600 : 450,
-              color: active ? colors.accent : 'var(--lg-fg-muted)',
-              cursor: 'pointer',
-            }}
+            className="lg-anchor-item lg-focusable"
+            data-active={active ? 'true' : 'false'}
           >
             {it.title}
           </button>
@@ -703,33 +813,42 @@ export function LGToolbarButton({
   active = false,
   onClick,
   showLabel = false,
+  tint,
+  className = '',
+  style,
 }: {
   icon: string;
   label: string;
   active?: boolean;
   onClick?: () => void;
   showLabel?: boolean;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   return showLabel ? (
     <button
       type="button"
       onClick={onClick}
-      className="lg-btn lg-focusable"
+      className={`lg-btn lg-toolbar-btn lg-focusable ${className}`}
+      data-active={active ? 'true' : 'false'}
       style={{
         height: 28,
         padding: '0 10px',
         borderRadius: 999,
         fontSize: 12,
-        background: active ? `color-mix(in srgb, ${colors.accent} 20%, transparent)` : 'transparent',
-        color: active ? colors.accent : 'var(--lg-fg)',
+        ...({ '--lg-toolbar-tint': resolvedTint } as React.CSSProperties),
+        ...style,
       }}
     >
       <LGIcon name={icon} size={13} />
       <span>{label}</span>
     </button>
   ) : (
-    <LGIconButton icon={icon} label={label} active={active} cornerRadius={999} size={28} onClick={onClick} />
+    <LGIconButton icon={icon} label={label} active={active} tint={resolvedTint} cornerRadius={999} size={28} onClick={onClick} className={className} style={style} />
   );
 }
 
@@ -748,34 +867,78 @@ export function LGDock({
   iconSize = 44,
   magnification = 1.42,
   magnificationRadius = 110,
+  className = '',
+  style,
 }: {
   items: readonly LGDockItem[];
   iconSize?: number;
   magnification?: number;
   magnificationRadius?: number;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config, reduceMotion } = useLGTheme();
+  const overrides = useLGOverrides();
   const [pointerX, setPointerX] = useState<number | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const pendingClientXRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastQuantizedRef = useRef<number | null>(null);
   const padX = 14;
   const gap = 10;
   const step = iconSize + gap;
 
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    },
+    []
+  );
+
   return (
     <LGGlassSurface
       variant="regular"
-      cornerRadius={scaledRadius(22, config)}
+      cornerRadius={overrides.cornerRadius ?? scaledRadius(22, config)}
       padding={`10px ${padX}px`}
-      style={{ display: 'inline-flex', alignItems: 'flex-end', gap }}
+      className={className}
+      style={{ display: 'inline-flex', alignItems: 'flex-end', gap, ...style }}
     >
       <div
         style={{ display: 'inline-flex', alignItems: 'flex-end', gap }}
+        onPointerEnter={(e) => {
+          if (reduceMotion) return;
+          rectRef.current = e.currentTarget.getBoundingClientRect();
+        }}
         onPointerMove={(e) => {
           if (reduceMotion) return;
-          const rect = e.currentTarget.getBoundingClientRect();
-          const q = Math.round((e.clientX - rect.left) * 2) / 2;
-          setPointerX((prev) => (prev === q ? prev : q));
+          if (!rectRef.current) rectRef.current = e.currentTarget.getBoundingClientRect();
+          pendingClientXRef.current = e.clientX;
+          if (rafRef.current === null) {
+            rafRef.current = window.requestAnimationFrame(() => {
+              rafRef.current = null;
+              const rect = rectRef.current;
+              const clientX = pendingClientXRef.current;
+              if (!rect || clientX === null) return;
+              const q = Math.round((clientX - rect.left) * 2) / 2;
+              if (q !== lastQuantizedRef.current) {
+                lastQuantizedRef.current = q;
+                setPointerX(q);
+              }
+            });
+          }
         }}
-        onPointerLeave={() => setPointerX(null)}
+        onPointerLeave={() => {
+          if (rafRef.current !== null) {
+            window.cancelAnimationFrame(rafRef.current);
+            rafRef.current = null;
+          }
+          rectRef.current = null;
+          pendingClientXRef.current = null;
+          if (lastQuantizedRef.current !== null) {
+            lastQuantizedRef.current = null;
+            setPointerX(null);
+          }
+        }}
       >
         {items.map((item, idx) => {
           const centerX = idx * step + iconSize / 2;
@@ -784,7 +947,7 @@ export function LGDock({
               ? LGDockMath.magnificationScale(pointerX - centerX, magnificationRadius, magnification)
               : 1;
           const lift = !reduceMotion ? LGDockMath.liftOffset(scale, magnification) : 0;
-          const tint = item.tint ?? colors.accent;
+          const tint = item.tint ?? overrides.tint ?? colors.accent;
           return (
             <LGTooltip key={item.id} text={item.title} edge="top">
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>

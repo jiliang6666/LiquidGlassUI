@@ -196,13 +196,29 @@ public struct LGButtonGlassSurface: View {
         } else {
             let borderColor = tint ?? theme.border
             let fillColor: Color = {
-                if let tint { return tint.opacity(reduceTransparency ? 0.16 : 0.13) }
+                if let tint {
+                    return tint.opacity(
+                        reduceTransparency
+                            ? (isHovered ? 0.22 : 0.16)
+                            : (isHovered ? 0.19 : 0.13)
+                    )
+                }
                 return theme.windowBase.opacity(reduceTransparency ? 1 : (0.82 - 0.42 * t))
             }()
+            let strokeColor: Color = isHovered
+                ? (tint?.opacity(0.78) ?? theme.selectionStroke)
+                : borderColor.opacity(reduceTransparency ? 0.75 : 0.58)
             shape
                 .fill(fillColor)
                 .overlay {
-                    shape.strokeBorder(borderColor.opacity(reduceTransparency ? 0.75 : 0.58), lineWidth: 0.7 * borderWidthScale)
+                    if isHovered && tint == nil {
+                        shape
+                            .fill(theme.selectionFill.opacity(reduceTransparency ? 0.55 : 0.48))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay {
+                    shape.strokeBorder(strokeColor, lineWidth: 0.7 * borderWidthScale)
                         .allowsHitTesting(false)
                 }
         }

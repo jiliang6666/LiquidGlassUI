@@ -210,6 +210,7 @@ public struct LGDropdown<Trigger: View>: View {
     @ViewBuilder public var trigger: () -> Trigger
 
     @State private var isOpen = false
+    @State private var measuredListHeight: CGFloat = 0
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
@@ -231,59 +232,70 @@ public struct LGDropdown<Trigger: View>: View {
     public var body: some View {
         let resolvedTint = tint ?? overrides.tint
         let rowRadius = overrides.resolvedCornerRadius(explicit: cornerRadius, base: LG.Radius.sm, config: config)
-        let hoverFill = resolvedTint.map { $0.opacity(theme.isDark ? 0.20 : 0.12) } ?? theme.selectionFill
+        let hoverFill = resolvedTint.map { $0.opacity(theme.isDark ? 0.16 : 0.10) } ?? theme.selectionFill.opacity(0.58)
         let contentInsets = overrides.resolvedContentInsets(fallback: EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
         Button { isOpen.toggle() } label: {
             trigger()
         }
         .buttonStyle(.plain)
         .popover(isPresented: $isOpen, arrowEdge: arrowEdge) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(items) { item in
-                    LGFocusButton(
-                        cornerRadius: (cornerRadius != nil || overrides.cornerRadius != nil) ? rowRadius : LG.Radius.sm,
-                        isEnabled: !item.isDisabled,
-                        accessibilityText: item.title,
-                        interaction: .row,
-                        liftsOnHover: false,
-                        scalesCornerRadius: !(cornerRadius != nil || overrides.cornerRadius != nil),
-                        action: {
-                            isOpen = false
-                            item.action()
-                        }
-                    ) { hovered in
-                        HStack(spacing: LG.Space.sm) {
-                            if let icon = item.systemImage {
-                                Image(systemName: icon)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(item.isDestructive ? theme.danger : theme.icon)
-                                    .frame(width: 16)
+            let maxPopoverHeight: CGFloat = 280
+            let estimatedHeight = min(maxPopoverHeight, CGFloat(max(1, items.count)) * 32 + contentInsets.top + contentInsets.bottom)
+            let resolvedHeight = measuredListHeight > 0 ? min(measuredListHeight, maxPopoverHeight) : estimatedHeight
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(items) { item in
+                        LGFocusButton(
+                            cornerRadius: (cornerRadius != nil || overrides.cornerRadius != nil) ? rowRadius : LG.Radius.sm,
+                            isEnabled: !item.isDisabled,
+                            accessibilityText: item.title,
+                            interaction: .row,
+                            liftsOnHover: false,
+                            scalesCornerRadius: !(cornerRadius != nil || overrides.cornerRadius != nil),
+                            action: {
+                                isOpen = false
+                                item.action()
                             }
-                            Text(item.title)
-                                .font(.system(size: config.scaledFont(12), design: config.fontDesign))
-                                .foregroundStyle(item.isDestructive ? theme.danger : (item.isDisabled ? Color.primary.opacity(0.38) : .primary))
-                            Spacer(minLength: 16)
-                            if let shortcut = item.shortcut {
-                                Text(shortcut)
-                                    .font(.system(size: config.scaledFont(10.5)).monospaced())
-                                    .foregroundStyle(.tertiary)
+                        ) { hovered in
+                            HStack(spacing: LG.Space.sm) {
+                                if let icon = item.systemImage {
+                                    Image(systemName: icon)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(item.isDestructive ? theme.danger : theme.icon)
+                                        .frame(width: 16)
+                                }
+                                Text(item.title)
+                                    .font(.system(size: config.scaledFont(12), design: config.fontDesign))
+                                    .foregroundStyle(item.isDestructive ? theme.danger : (item.isDisabled ? Color.primary.opacity(0.38) : .primary))
+                                Spacer(minLength: 16)
+                                if let shortcut = item.shortcut {
+                                    Text(shortcut)
+                                        .font(.system(size: config.scaledFont(10.5)).monospaced())
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                hovered && !item.isDisabled ? hoverFill : .clear,
+                                in: RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            hovered && !item.isDisabled ? hoverFill : .clear,
-                            in: RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
+                        if item.showsDividerAfter {
+                            LGSoftDivider().padding(.vertical, 3)
+                        }
                     }
-                    if item.showsDividerAfter {
-                        LGSoftDivider().padding(.vertical, 3)
+                }
+                .padding(contentInsets)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if abs(measuredListHeight - height) > 0.5 {
+                        measuredListHeight = height
                     }
                 }
             }
-            .padding(contentInsets)
-            .frame(minWidth: 180)
+            .frame(minWidth: 180, idealHeight: resolvedHeight, maxHeight: maxPopoverHeight)
+            .fixedSize(horizontal: false, vertical: measuredListHeight > 0 && measuredListHeight <= maxPopoverHeight)
             .lgPopoverBody()
         }
     }

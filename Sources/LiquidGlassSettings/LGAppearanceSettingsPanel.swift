@@ -22,7 +22,7 @@ public struct LGAppearanceSettingsPanel: View {
     @Environment(\.lgFocusVisible) private var focusVisible
     @FocusState private var focusedColor: String?
     @State private var advancedExpanded = false
-    @State private var hoveredPaletteID: String?
+    @State private var showExpertRoles = false
     #if canImport(AppKit)
     @State private var increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     #else
@@ -88,7 +88,7 @@ public struct LGAppearanceSettingsPanel: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: LG.Space.xl) {
+        VStack(alignment: .leading, spacing: LG.Space.lg) {
             modePicker
             palettePicker
             adjustControl("背景浓淡", "circle.lefthalf.filled", \.backgroundIntensity, 0.2...0.8, "清淡留白", "色彩浓郁")
@@ -174,11 +174,14 @@ public struct LGAppearanceSettingsPanel: View {
     }
 
     private var palettePicker: some View {
-        VStack(alignment: .leading, spacing: LG.Space.md) {
+        let prefs = selection.preferences
+        let currentAppearance = appearanceKey
+        return VStack(alignment: .leading, spacing: LG.Space.md) {
             LGSectionHeader(title: "组合色系", systemImage: "paintpalette")
             LazyVGrid(columns: columns, alignment: .leading, spacing: LG.Space.md) {
                 ForEach(LGPaletteCatalog.all) { palette in
-                    let selected = selection.preferences.paletteID == palette.id
+                    let selected = prefs.paletteID == palette.id
+                    let paletteOverrides = prefs.overrides[palette.id]?[currentAppearance] ?? [:]
                     LGFocusButton(
                         cornerRadius: LG.Radius.md,
                         interaction: .card,
@@ -189,16 +192,17 @@ public struct LGAppearanceSettingsPanel: View {
                             onChange()
                         }
                     ) { _ in
-                        paletteCard(palette, selected: selected)
+                        LGPaletteGalleryCard(
+                            palette: palette,
+                            selected: selected,
+                            previewDark: previewDark,
+                            increaseContrast: resolvedIncreaseContrast,
+                            backgroundIntensity: prefs.backgroundIntensity,
+                            colorSoftness: prefs.colorSoftness,
+                            paletteOverrides: paletteOverrides
+                        )
+                        .equatable()
                     }
-                    .onHover { hovering in
-                        if hovering {
-                            if hoveredPaletteID != palette.id { hoveredPaletteID = palette.id }
-                        } else if hoveredPaletteID == palette.id {
-                            hoveredPaletteID = nil
-                        }
-                    }
-                    .zIndex(hoveredPaletteID == palette.id ? LGLayer.floating : (selected ? 1 : 0))
                     .accessibilityLabel("\(palette.name)，\(palette.subtitle)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -213,21 +217,21 @@ public struct LGAppearanceSettingsPanel: View {
         var id: String { role }
     }
 
-    private var surfaceRoles: [ColorRoleSpec] {
+    private var coreRoles: [ColorRoleSpec] {
         [
-            .init(role: "primary", title: "主色", usage: "窗口背景主光晕与流动基底"),
-            .init(role: "secondary", title: "配色", usage: "窗口背景次级流动光晕"),
-            .init(role: "companion", title: "辅色", usage: "背景环境点缀光斑"),
-            .init(role: "paper", title: "纸底", usage: "窗口底板与高对比基底"),
-            .init(role: "cardTint", title: "卡片微染", usage: "玻璃卡片与面板表面微染"),
+            .init(role: "primary", title: "主光晕色", usage: "窗口背景主光晕与流动基底"),
+            .init(role: "secondary", title: "次光晕色", usage: "窗口背景次级流动光晕"),
+            .init(role: "paper", title: "画布纸底", usage: "窗口底板与高对比基底"),
+            .init(role: "cardTint", title: "卡片基底", usage: "玻璃卡片与面板表面微染"),
+            .init(role: "accent", title: "交互强调色", usage: "主按钮、导航激活、滑块与折线主序列"),
+            .init(role: "highlight", title: "点缀高光色", usage: "评分星标、精选角标与活动环高光"),
         ]
     }
 
-    private var controlRoles: [ColorRoleSpec] {
+    private var expertSurfaceAndControlRoles: [ColorRoleSpec] {
         [
-            .init(role: "accent", title: "强调色", usage: "主按钮、导航激活、滑块与折线主序列"),
+            .init(role: "companion", title: "辅色光斑", usage: "背景环境点缀光斑"),
             .init(role: "accentSecondary", title: "次强调色", usage: "渐变过渡、次级标签与图表第二序列"),
-            .init(role: "highlight", title: "高亮徽章", usage: "评分星标、精选角标与活动环高光"),
             .init(role: "icon", title: "图标", usage: "导航图标、控件前缀与工具栏图标"),
             .init(role: "selection", title: "选中填充", usage: "列表行、色卡与选项选中底色"),
             .init(role: "selectionStroke", title: "选中描边", usage: "选中态胶囊与卡片外框描边"),
@@ -256,82 +260,6 @@ public struct LGAppearanceSettingsPanel: View {
         customColorSlots.map {
             ColorRoleSpec(role: $0.overrideRole, title: $0.title, usage: "自定义语义标签与徽章")
         }
-    }
-
-    private var allColorRoleSpecs: [ColorRoleSpec] {
-        surfaceRoles + controlRoles + chartRoles + statusRoles + customRoleSpecs
-    }
-
-    private func paletteCard(_ palette: LGPalette, selected: Bool) -> some View {
-        var prefs = selection.preferences
-        prefs.paletteID = palette.id
-        let resolved = LGThemeResolver.resolve(
-            prefs,
-            isDark: previewDark,
-            increaseContrast: resolvedIncreaseContrast,
-            supportsDynamicGlass: supportsDynamicGlass,
-            customColorDescriptors: customColorSlots
-        )
-        let tokens = LGThemeTokens(
-            resolved: resolved,
-            backgroundMotion: false,
-            dynamicGlass: supportsDynamicGlass ? prefs.dynamicGlass : false,
-            supportsDynamicGlass: supportsDynamicGlass
-        )
-
-        return VStack(alignment: .leading, spacing: LG.Space.sm) {
-            ZStack(alignment: .topTrailing) {
-                LGPalettePreviewBackdrop(tokens: tokens)
-                    .clipShape(RoundedRectangle(cornerRadius: LG.Radius.sm, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: LG.Radius.sm, style: .continuous)
-                            .strokeBorder(tokens.border, lineWidth: 0.8)
-                    }
-                    .frame(height: 68)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(tokens.accent)
-                        .padding(7)
-                }
-            }
-
-            HStack(alignment: .firstTextBaseline) {
-                Text(palette.name)
-                    .font(LG.Font.callout.weight(selected ? .semibold : .medium))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 4)
-                Text(palette.subtitle)
-                    .font(LG.Font.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            LGPaletteSwatchBar(
-                items: allColorRoleSpecs.map { spec in
-                    LGPaletteSwatchItem(
-                        id: spec.role,
-                        title: spec.title,
-                        usage: spec.usage,
-                        color: colorFor(spec.role, palette: palette, resolved: resolved, prefs: prefs).color
-                    )
-                },
-                isDark: previewDark
-            )
-            .padding(.top, 2)
-        }
-        .padding(8)
-        .background(
-            selected ? tokens.selectionFill : .clear,
-            in: RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous)
-                .strokeBorder(
-                    selected ? tokens.selectionStroke : Color.primary.opacity(0.08),
-                    lineWidth: selected ? 1.5 : 1
-                )
-        }
-        .contentShape(RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous))
     }
 
     private func adjustControl(
@@ -623,16 +551,49 @@ public struct LGAppearanceSettingsPanel: View {
                 let resolved = previewTokens.resolved
                 let activePalette = resolved.palette
                 VStack(alignment: .leading, spacing: LG.Space.lg) {
-                    colorGroup("主色与画布", roles: surfaceRoles, palette: activePalette, resolved: resolved)
-                    colorGroup("控件与交互", roles: controlRoles, palette: activePalette, resolved: resolved)
-                    colorGroup("数据与图表", roles: chartRoles, palette: activePalette, resolved: resolved)
-                    colorGroup("状态语义", roles: statusRoles, palette: activePalette, resolved: resolved)
+                    colorGroup("核心语义色", roles: coreRoles, palette: activePalette, resolved: resolved)
                     if !customRoleSpecs.isEmpty {
                         colorGroup("自定义语义色", roles: customRoleSpecs, palette: activePalette, resolved: resolved)
                     }
+
+                    LGFocusButton(
+                        cornerRadius: LG.Radius.sm,
+                        interaction: .row,
+                        liftsOnHover: false,
+                        action: {
+                            withAnimation(reduceMotion ? nil : LG.Motion.content) {
+                                showExpertRoles.toggle()
+                            }
+                        }
+                    ) { hovered in
+                        HStack(spacing: 6) {
+                            Image(systemName: showExpertRoles ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .accessibilityHidden(true)
+                            Text(showExpertRoles ? "收起更多细分角色" : "显示更多细分角色")
+                                .font(LG.Font.caption.weight(.medium))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(hovered ? Color.primary : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            hovered ? resolved.selectionFill.color.opacity(0.58) : .clear,
+                            in: RoundedRectangle(cornerRadius: LG.Radius.sm, style: .continuous)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityValue(showExpertRoles ? "已展开" : "已收起")
+
+                    if showExpertRoles {
+                        colorGroup("衍生与交互细分", roles: expertSurfaceAndControlRoles, palette: activePalette, resolved: resolved)
+                        colorGroup("数据与图表", roles: chartRoles, palette: activePalette, resolved: resolved)
+                        colorGroup("状态语义", roles: statusRoles, palette: activePalette, resolved: resolved)
+                    }
+
                     HStack(spacing: LG.Space.sm) {
                         LGFocusButton(kind: .bordered, size: .small, action: resetCurrentPalette) { _ in
-                            Text("恢复此色系")
+                            Text("恢复此色系默认配色")
                         }
                         LGFocusButton(kind: .bordered, size: .small, action: resetAllAppearance) { _ in
                             Text("恢复所有外观")
@@ -648,13 +609,33 @@ public struct LGAppearanceSettingsPanel: View {
     private func resetCurrentPalette() {
         var value = selection
         value.preferences.overrides.removeValue(forKey: value.preferences.paletteID)
-        value.preferences.backgroundIntensity = LGAppearancePreferences.defaultIntensity
-        value.preferences.backgroundGlow = LGAppearancePreferences.defaultAdjustment
-        value.preferences.backgroundTransparency = LGAppearancePreferences.defaultAdjustment
-        value.preferences.cardTransparency = LGAppearancePreferences.defaultAdjustment
-        value.preferences.colorSoftness = LGAppearancePreferences.defaultAdjustment
         selection = value
         onChange()
+    }
+
+    private func resetOverride(for role: String) {
+        var value = selection
+        let paletteID = value.preferences.paletteID
+        guard var paletteOverrides = value.preferences.overrides[paletteID],
+              var currentOverrides = paletteOverrides[appearanceKey]
+        else { return }
+        currentOverrides.removeValue(forKey: role)
+        if currentOverrides.isEmpty {
+            paletteOverrides.removeValue(forKey: appearanceKey)
+        } else {
+            paletteOverrides[appearanceKey] = currentOverrides
+        }
+        if paletteOverrides.isEmpty {
+            value.preferences.overrides.removeValue(forKey: paletteID)
+        } else {
+            value.preferences.overrides[paletteID] = paletteOverrides
+        }
+        selection = value
+        onChange()
+    }
+
+    private func hasOverride(for role: String, paletteID: String) -> Bool {
+        selection.preferences.overrides[paletteID]?[appearanceKey]?[role] != nil
     }
 
     private func resetAllAppearance() {
@@ -668,6 +649,7 @@ public struct LGAppearanceSettingsPanel: View {
             Text(title).font(.subheadline.weight(.semibold))
             LazyVGrid(columns: columns, alignment: .leading, spacing: LG.Space.sm) {
                 ForEach(roles) { item in
+                    let overridden = hasOverride(for: item.role, paletteID: palette.id)
                     HStack(spacing: LG.Space.xs) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(item.title)
@@ -679,6 +661,27 @@ public struct LGAppearanceSettingsPanel: View {
                                 .lineLimit(1)
                         }
                         Spacer(minLength: LG.Space.sm)
+                        if overridden {
+                            LGFocusButton(
+                                cornerRadius: LG.Radius.xs,
+                                accessibilityText: "恢复\(item.title)默认颜色",
+                                interaction: .row,
+                                liftsOnHover: false,
+                                scalesCornerRadius: false,
+                                action: { resetOverride(for: item.role) }
+                            ) { hovered in
+                                Text("↺")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(hovered ? Color.primary : .secondary)
+                                    .frame(width: 22, height: 22)
+                                    .background(
+                                        hovered ? resolved.selectionFill.color.opacity(0.58) : .clear,
+                                        in: RoundedRectangle(cornerRadius: LG.Radius.xs, style: .continuous)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: LG.Radius.xs, style: .continuous))
+                            }
+                            .lgTooltip("恢复「\(item.title)」默认颜色")
+                        }
                         ColorPicker(item.title, selection: overrideBinding(item.role, palette: palette, resolved: resolved, prefs: prefs))
                             .labelsHidden()
                             .focused($focusedColor, equals: item.role)
@@ -764,6 +767,132 @@ public struct LGAppearanceSettingsPanel: View {
     }
 }
 
+/// Equatable palette gallery card displaying a lightweight pigment preview and 6 signature swatches.
+/// Isolates each card from unrelated slider drags (glow/transparency) and sibling hover updates.
+private struct LGPaletteGalleryCard: View, Equatable {
+    let palette: LGPalette
+    let selected: Bool
+    let previewDark: Bool
+    let increaseContrast: Bool
+    let backgroundIntensity: Double
+    let colorSoftness: Double
+    let paletteOverrides: [String: String]
+
+    var body: some View {
+        let appearanceKey = previewDark ? "dark" : "light"
+        let prefs = LGAppearancePreferences(
+            paletteID: palette.id,
+            backgroundIntensity: backgroundIntensity,
+            backgroundMotion: false,
+            dynamicGlass: false,
+            colorSoftness: colorSoftness,
+            overrides: paletteOverrides.isEmpty ? [:] : [palette.id: [appearanceKey: paletteOverrides]]
+        )
+        let resolved = LGThemeResolver.resolve(
+            prefs,
+            isDark: previewDark,
+            increaseContrast: increaseContrast,
+            supportsDynamicGlass: false
+        )
+        let tokens = LGThemeTokens(
+            resolved: resolved,
+            backgroundMotion: false,
+            dynamicGlass: false,
+            supportsDynamicGlass: false
+        )
+
+        let swatches: [LGPaletteSwatchItem] = [
+            .init(
+                id: "primary",
+                title: "主光晕色",
+                usage: "窗口背景主光晕与流动基底",
+                color: swatchColor("primary", fallback: palette.primary).color
+            ),
+            .init(
+                id: "secondary",
+                title: "次光晕色",
+                usage: "窗口背景次级流动光晕",
+                color: swatchColor("secondary", fallback: palette.secondary).color
+            ),
+            .init(
+                id: "companion",
+                title: "点缀光斑",
+                usage: "背景环境点缀光斑",
+                color: swatchColor("companion", fallback: palette.companions.first ?? palette.paper).color
+            ),
+            .init(
+                id: "paper",
+                title: "画布纸底",
+                usage: "窗口底板与高对比基底",
+                color: swatchColor("paper", fallback: palette.paper).color
+            ),
+            .init(
+                id: "accent",
+                title: "交互强调色",
+                usage: "主按钮、导航激活与滑块主色",
+                color: swatchColor("accent", fallback: resolved.accent).color
+            ),
+            .init(
+                id: "highlight",
+                title: "点缀高光色",
+                usage: "评分星标、精选角标与活动环高光",
+                color: swatchColor("highlight", fallback: resolved.highlight).color
+            ),
+        ]
+
+        VStack(alignment: .leading, spacing: LG.Space.sm) {
+            ZStack(alignment: .topTrailing) {
+                LGPalettePreviewBackdrop(tokens: tokens)
+                    .clipShape(RoundedRectangle(cornerRadius: LG.Radius.sm, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: LG.Radius.sm, style: .continuous)
+                            .strokeBorder(tokens.border, lineWidth: 0.8)
+                    }
+                    .frame(height: 68)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(tokens.accent)
+                        .padding(7)
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(palette.name)
+                    .font(LG.Font.callout.weight(selected ? .semibold : .medium))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                Text(palette.subtitle)
+                    .font(LG.Font.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            LGPaletteSwatchBar(items: swatches, isDark: previewDark)
+                .padding(.top, 2)
+        }
+        .padding(8)
+        .background(
+            selected ? tokens.selectionFill : .clear,
+            in: RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous)
+                .strokeBorder(
+                    selected ? tokens.selectionStroke : Color.primary.opacity(0.08),
+                    lineWidth: selected ? 1.5 : 1
+                )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous))
+    }
+
+    private func swatchColor(_ role: String, fallback: LGColor) -> LGColor {
+        if let hex = paletteOverrides[role], let parsed = LGColor(hex: hex) {
+            return parsed
+        }
+        return fallback
+    }
+}
+
 /// Lightweight pure-SwiftUI miniature pigment preview for palette gallery cards.
 /// Avoids instantiating 14 AppKit `LGPigmentCanvasView` + `CIGaussianBlur` offscreen textures
 /// and local scroll monitors for 68pt thumbnail previews.
@@ -804,7 +933,6 @@ private struct LGPaletteSwatchItem: Identifiable, Equatable {
 }
 
 /// Zero-NSView swatch dot strip with instant pure-SwiftUI hover tooltip identifying each color's target modules.
-/// Replaces 290+ per-dot AppKit tracking NSViews with a single lightweight hover readout per card.
 private struct LGPaletteSwatchBar: View {
     let items: [LGPaletteSwatchItem]
     let isDark: Bool
@@ -812,56 +940,55 @@ private struct LGPaletteSwatchBar: View {
     @State private var hoveredItem: LGPaletteSwatchItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            LGFlowLayout(horizontalSpacing: 5, verticalSpacing: 5) {
-                ForEach(items) { item in
-                    let isHovered = hoveredItem?.id == item.id
-                    Circle()
-                        .fill(item.color)
-                        .frame(width: 10, height: 10)
-                        .scaleEffect(isHovered ? 1.32 : 1.0)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(
-                                    isHovered
-                                        ? Color.primary.opacity(0.65)
-                                        : Color.primary.opacity(isDark ? 0.28 : 0.16),
-                                    lineWidth: isHovered ? 1.0 : 0.6
-                                )
-                        }
-                        .contentShape(Circle().inset(by: -2.5))
-                        .onHover { hovering in
-                            if hovering {
-                                if hoveredItem?.id != item.id {
-                                    hoveredItem = item
-                                }
-                            } else if hoveredItem?.id == item.id {
-                                hoveredItem = nil
-                            }
-                        }
-                        .accessibilityLabel("\(item.title)：\(item.usage)")
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if let hoveredItem {
-                    HStack(spacing: 5) {
+        HStack(spacing: 6) {
+            ForEach(items) { item in
+                let isHovered = hoveredItem?.id == item.id
+                Circle()
+                    .fill(item.color)
+                    .frame(width: 11, height: 11)
+                    .scaleEffect(isHovered ? 1.28 : 1.0)
+                    .overlay {
                         Circle()
-                            .fill(hoveredItem.color)
-                            .frame(width: 7, height: 7)
-                        Text("\(hoveredItem.title) · \(hoveredItem.usage)")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .strokeBorder(
+                                isHovered
+                                    ? Color.primary.opacity(0.65)
+                                    : Color.primary.opacity(isDark ? 0.28 : 0.16),
+                                lineWidth: isHovered ? 1.0 : 0.6
+                            )
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .lgPopoverGlass(radius: 8)
-                    .fixedSize()
-                    .offset(y: -28)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                    .zIndex(LGLayer.floating)
+                    .contentShape(Circle().inset(by: -3))
+                    .onHover { hovering in
+                        if hovering {
+                            if hoveredItem?.id != item.id {
+                                hoveredItem = item
+                            }
+                        } else if hoveredItem?.id == item.id {
+                            hoveredItem = nil
+                        }
+                    }
+                    .accessibilityLabel("\(item.title)：\(item.usage)")
+            }
+            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .topLeading) {
+            if let hoveredItem {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(hoveredItem.color)
+                        .frame(width: 7, height: 7)
+                    Text("\(hoveredItem.title) · \(hoveredItem.usage)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .lgPopoverGlass(radius: 8)
+                .fixedSize()
+                .offset(y: -28)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .zIndex(LGLayer.floating)
             }
         }
     }

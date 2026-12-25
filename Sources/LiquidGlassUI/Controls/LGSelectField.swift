@@ -35,6 +35,7 @@ public struct LGSelectField<Value: Hashable & Sendable>: View {
     @Environment(\.isEnabled) private var isEnabled
     @State private var isOpen = false
     @State private var hovered = false
+    @State private var measuredListHeight: CGFloat = 0
     @FocusState private var focused: Bool
 
     public init(
@@ -118,59 +119,70 @@ public struct LGSelectField<Value: Hashable & Sendable>: View {
         )
         .onHover { hovered = $0 && isEnabled }
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(options) { option in
-                    let isSelected = option.value == selection
-                    LGFocusButton(
-                        cornerRadius: rowRadius,
-                        isEnabled: !option.isDisabled,
-                        accessibilityText: option.label,
-                        interaction: .row,
-                        selected: isSelected,
-                        liftsOnHover: false,
-                        scalesCornerRadius: false,
-                        action: {
-                            selection = option.value
-                            isOpen = false
+            let maxPopoverHeight: CGFloat = 280
+            let estimatedHeight = min(maxPopoverHeight, CGFloat(max(1, options.count)) * 32 + config.scaledSpace(12))
+            let resolvedHeight = measuredListHeight > 0 ? min(measuredListHeight, maxPopoverHeight) : estimatedHeight
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(options) { option in
+                        let isSelected = option.value == selection
+                        LGFocusButton(
+                            cornerRadius: rowRadius,
+                            isEnabled: !option.isDisabled,
+                            accessibilityText: option.label,
+                            interaction: .row,
+                            selected: isSelected,
+                            liftsOnHover: false,
+                            scalesCornerRadius: false,
+                            action: {
+                                selection = option.value
+                                isOpen = false
+                            }
+                        ) { rowHovered in
+                            let rowFill: Color = {
+                                if let surfaceTint {
+                                    return isSelected
+                                        ? surfaceTint.opacity(theme.isDark ? 0.22 : 0.14)
+                                        : (rowHovered ? surfaceTint.opacity(theme.isDark ? 0.14 : 0.09) : .clear)
+                                }
+                                return isSelected ? theme.selectionFill : (rowHovered ? theme.selectionFill.opacity(0.58) : .clear)
+                            }()
+                            HStack(spacing: config.scaledSpace(8)) {
+                                if let icon = option.systemImage {
+                                    Image(systemName: icon)
+                                        .font(.system(size: config.scaledFont(12), weight: .medium))
+                                        .foregroundStyle(isSelected ? effectiveAccent : theme.icon)
+                                        .frame(width: 16)
+                                }
+                                Text(option.label)
+                                    .font(.system(size: config.scaledFont(baseCalloutSize), weight: isSelected ? .semibold : .regular, design: config.fontDesign))
+                                Spacer(minLength: 12)
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(effectiveAccent)
+                                }
+                            }
+                            .padding(.horizontal, config.scaledSpace(10))
+                            .padding(.vertical, config.scaledSpace(6))
+                            .background(
+                                rowFill,
+                                in: RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
                         }
-                    ) { rowHovered in
-                        let rowFill: Color = {
-                            if let surfaceTint {
-                                return isSelected
-                                    ? surfaceTint.opacity(theme.isDark ? 0.22 : 0.14)
-                                    : (rowHovered ? surfaceTint.opacity(theme.isDark ? 0.12 : 0.08) : .clear)
-                            }
-                            return isSelected ? theme.selectionFill : (rowHovered ? theme.selectionFill.opacity(0.6) : .clear)
-                        }()
-                        HStack(spacing: config.scaledSpace(8)) {
-                            if let icon = option.systemImage {
-                                Image(systemName: icon)
-                                    .font(.system(size: config.scaledFont(12), weight: .medium))
-                                    .foregroundStyle(isSelected ? effectiveAccent : theme.icon)
-                                    .frame(width: 16)
-                            }
-                            Text(option.label)
-                                .font(.system(size: config.scaledFont(baseCalloutSize), weight: isSelected ? .semibold : .regular, design: config.fontDesign))
-                            Spacer(minLength: 12)
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(effectiveAccent)
-                            }
-                        }
-                        .padding(.horizontal, config.scaledSpace(10))
-                        .padding(.vertical, config.scaledSpace(6))
-                        .background(
-                            rowFill,
-                            in: RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
+                        .opacity(option.isDisabled ? 0.4 : 1)
                     }
-                    .opacity(option.isDisabled ? 0.4 : 1)
+                }
+                .padding(config.scaledSpace(6))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if abs(measuredListHeight - height) > 0.5 {
+                        measuredListHeight = height
+                    }
                 }
             }
-            .padding(config.scaledSpace(6))
-            .frame(minWidth: max(180, effectiveMinWidth ?? 0))
+            .frame(minWidth: max(180, effectiveMinWidth ?? 0), idealHeight: resolvedHeight, maxHeight: maxPopoverHeight)
+            .fixedSize(horizontal: false, vertical: measuredListHeight > 0 && measuredListHeight <= maxPopoverHeight)
             .lgPopoverBody()
         }
         .accessibilityElement(children: .combine)

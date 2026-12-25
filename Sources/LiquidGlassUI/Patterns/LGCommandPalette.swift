@@ -447,6 +447,40 @@ private struct LGPaletteRow: Identifiable {
     let section: String
 }
 
+/// Memoizes fuzzy ranking & section grouping so hover and keyboard navigation never re-rank unchanged inputs.
+@MainActor
+private final class LGCommandPaletteCache {
+    private var hasValue = false
+    private var cachedQuery: String = ""
+    private var cachedItems: [LGCommandItem] = []
+    private var cachedRecentIDs: [String] = []
+    private var cachedSections: [(title: String, rows: [LGPaletteRow])] = []
+    private var cachedFlatRows: [LGPaletteRow] = []
+
+    func resolve(
+        trimmedQuery: String,
+        items: [LGCommandItem],
+        recentIDs: [String],
+        compute: () -> [(title: String, rows: [LGPaletteRow])]
+    ) -> (sections: [(title: String, rows: [LGPaletteRow])], rows: [LGPaletteRow]) {
+        if hasValue,
+           cachedQuery == trimmedQuery,
+           cachedRecentIDs == recentIDs,
+           cachedItems == items {
+            return (cachedSections, cachedFlatRows)
+        }
+        let sections = compute()
+        let rows = sections.flatMap(\.rows)
+        cachedQuery = trimmedQuery
+        cachedItems = items
+        cachedRecentIDs = recentIDs
+        cachedSections = sections
+        cachedFlatRows = rows
+        hasValue = true
+        return (sections, rows)
+    }
+}
+
 /// Spotlight-inspired glass command palette with fuzzy search, match highlighting,
 /// recent commands section, and keyboard navigation (`↑`/`↓`/`↵`/`Esc`).
 public struct LGCommandPalette: View {
@@ -458,7 +492,9 @@ public struct LGCommandPalette: View {
 
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
+    @State private var hoveredRowID: String? = nil
     @State private var internalRecents = LGCommandRecents()
+    @State private var rankCache = LGCommandPaletteCache()
     @FocusState private var searchFocused: Bool
 
     @Environment(\.lgThemeTokens) private var theme
@@ -488,11 +524,19 @@ public struct LGCommandPalette: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var groupedSections: [(title: String, rows: [LGPaletteRow])] {
+    private func resolveSectionsAndRows() -> (sections: [(title: String, rows: [LGPaletteRow])], rows: [LGPaletteRow]) {
+        let q = trimmedQuery
+        let recentIDs = activeRecents.recentIDs
+        return rankCache.resolve(trimmedQuery: q, items: items, recentIDs: recentIDs) {
+            computeGroupedSections(trimmedQuery: q, recentIDs: recentIDs)
+        }
+    }
+
+    private func computeGroupedSections(trimmedQuery: String, recentIDs: [String]) -> [(title: String, rows: [LGPaletteRow])] {
         var sections: [(title: String, rows: [LGPaletteRow])] = []
         if trimmedQuery.isEmpty {
             let itemMap = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-            let recentItems = activeRecents.recentIDs.compactMap { itemMap[$0] }
+            let recentItems = recentIDs.compactMap { itemMap[$0] }
             if !recentItems.isEmpty {
                 let recentTitle = LGStrings.text("lg.pattern.command.recent", defaultValue: "最近使用")
                 let rows = recentItems.map {
@@ -535,16 +579,17 @@ public struct LGCommandPalette: View {
         return sections
     }
 
-    private var flatRows: [LGPaletteRow] {
-        groupedSections.flatMap(\.rows)
+    private var presentationAnimation: Animation {
+        reduceMotion ? LGMotion.reducedFade() : LGMotion.popover
     }
 
     public var body: some View {
-        if isPresented {
-            ZStack(alignment: .top) {
+        ZStack(alignment: .top) {
+            if isPresented {
                 Color.black.opacity(scheme == .dark ? 0.45 : 0.24)
                     .ignoresSafeArea()
                     .onTapGesture { dismiss() }
+                    .transition(.opacity)
                     .accessibilityHidden(true)
 
                 paletteCard
@@ -552,37 +597,49 @@ public struct LGCommandPalette: View {
                     .padding(.horizontal, LG.Space.lg)
                     .transition(reduceMotion ? .opacity : LGMotion.glassRevealTransition)
             }
-            .zIndex(LGLayer.modal)
-            .onAppear {
-                selectedIndex = 0
-                searchFocused = true
-            }
-            .onChange(of: query) { _, _ in
-                selectedIndex = 0
-            }
-            .onKeyPress(.upArrow) {
-                moveSelection(delta: -1)
-                return .handled
-            }
-            .onKeyPress(.downArrow) {
-                moveSelection(delta: 1)
-                return .handled
-            }
-            .onKeyPress(.escape) {
-                dismiss()
-                return .handled
-            }
-            .onKeyPress(.return) {
-                executeSelected()
-                return .handled
-            }
-            .accessibilityAddTraits(.isModal)
         }
+        .zIndex(LGLayer.modal)
+        .animation(presentationAnimation, value: isPresented)
+        .onChange(of: isPresented) { _, presented in
+            if presented {
+                selectedIndex = 0
+                hoveredRowID = nil
+                searchFocused = true
+            } else {
+                hoveredRowID = nil
+            }
+        }
+        .onChange(of: query) { _, _ in
+            selectedIndex = 0
+            hoveredRowID = nil
+        }
+        .onKeyPress(.upArrow) {
+            guard isPresented else { return .ignored }
+            moveSelection(delta: -1)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            guard isPresented else { return .ignored }
+            moveSelection(delta: 1)
+            return .handled
+        }
+        .onKeyPress(.escape) {
+            guard isPresented else { return .ignored }
+            dismiss()
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard isPresented else { return .ignored }
+            executeSelected()
+            return .handled
+        }
+        .accessibilityAddTraits(isPresented ? .isModal : [])
     }
 
     private var paletteCard: some View {
-        let sections = groupedSections
-        let rows = flatRows
+        let resolved = resolveSectionsAndRows()
+        let sections = resolved.sections
+        let rows = resolved.rows
         let rowIndexByID = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.element.id, $0.offset) })
 
         return VStack(spacing: 0) {
@@ -650,8 +707,16 @@ public struct LGCommandPalette: View {
                                 ForEach(section.rows) { row in
                                     let idx = rowIndexByID[row.id] ?? 0
                                     let isSelected = idx == selectedIndex
-                                    commandRow(row, isSelected: isSelected)
+                                    let isHovered = hoveredRowID == row.id
+                                    commandRow(row, isSelected: isSelected, isHovered: isHovered)
                                         .id(row.id)
+                                        .onHover { hovering in
+                                            if hovering {
+                                                if hoveredRowID != row.id { hoveredRowID = row.id }
+                                            } else if hoveredRowID == row.id {
+                                                hoveredRowID = nil
+                                            }
+                                        }
                                         .onTapGesture {
                                             selectedIndex = idx
                                             execute(row.item)
@@ -695,13 +760,13 @@ public struct LGCommandPalette: View {
         .shadow(color: .black.opacity(scheme == .dark ? 0.52 : 0.18), radius: 32, y: 14)
     }
 
-    private func commandRow(_ row: LGPaletteRow, isSelected: Bool) -> some View {
+    private func commandRow(_ row: LGPaletteRow, isSelected: Bool, isHovered: Bool) -> some View {
         let cornerRadius = LGConcentric.radius(outer: 20, padding: 8, minimum: 10)
         return HStack(spacing: LG.Space.sm) {
             if let systemImage = row.item.systemImage {
                 Image(systemName: systemImage)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(isSelected ? theme.accent : .secondary)
+                    .foregroundStyle(isSelected ? theme.accent : (isHovered ? .primary : .secondary))
                     .frame(width: 22, height: 22)
                     .accessibilityHidden(true)
             }
@@ -750,6 +815,9 @@ public struct LGCommandPalette: View {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(theme.accent.opacity(0.32), lineWidth: 0.75)
                     }
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(theme.selectionFill.opacity(0.58))
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -805,13 +873,13 @@ public struct LGCommandPalette: View {
     }
 
     private func moveSelection(delta: Int) {
-        let count = flatRows.count
+        let count = resolveSectionsAndRows().rows.count
         guard count > 0 else { return }
         selectedIndex = (selectedIndex + delta + count) % count
     }
 
     private func executeSelected() {
-        let rows = flatRows
+        let rows = resolveSectionsAndRows().rows
         guard selectedIndex >= 0, selectedIndex < rows.count else { return }
         execute(rows[selectedIndex].item)
     }
@@ -825,6 +893,7 @@ public struct LGCommandPalette: View {
     }
 
     private func dismiss() {
+        hoveredRowID = nil
         withAnimation(reduceMotion ? LGMotion.reducedFade() : LGMotion.exit) {
             isPresented = false
         }
@@ -842,12 +911,16 @@ private struct LGCommandPaletteModifier: ViewModifier {
     let enableShortcut: Bool
     let closeOnExecute: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func body(content: Content) -> some View {
         content
             .background {
                 if enableShortcut {
                     Button("") {
-                        isPresented.toggle()
+                        withAnimation(reduceMotion ? LGMotion.reducedFade() : LGMotion.popover) {
+                            isPresented.toggle()
+                        }
                     }
                     .keyboardShortcut("k", modifiers: .command)
                     .frame(width: 0, height: 0)

@@ -1,8 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useClickOutsideAndEscape } from '../core/hooks.ts';
+import { isActivelyScrolling, useClickOutsideAndEscape, usePresence } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { snappedSliderValue } from '../core/math.ts';
-import { scaledRadius } from '../core/spec.ts';
+import {
+  LGControlMetrics,
+  resolveControlHeight,
+  resolveCornerRadius,
+  type LGControlSize,
+} from '../core/spec.ts';
 import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGIconButton } from './Buttons.tsx';
 import { LGInput, LGSearchField, LGTag } from './Inputs.tsx';
@@ -23,6 +28,8 @@ export function LGGlassSlider({
   showsValueBubble = true,
   formatValue,
   disabled = false,
+  className = '',
+  style,
 }: {
   value: number;
   onChange: (next: number) => void;
@@ -37,30 +44,43 @@ export function LGGlassSlider({
   showsValueBubble?: boolean;
   formatValue?: (v: number) => string;
   disabled?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const cachedRectRef = useRef<DOMRect | null>(null);
   const [dragging, setDragging] = useState(false);
   const [hovered, setHovered] = useState(false);
 
   const clamped = Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+  const lastValueRef = useRef(clamped);
+  lastValueRef.current = clamped;
   const frac = max > min ? (clamped - min) / (max - min) : 0;
   const engaged = (dragging || hovered) && !disabled;
+  const effectiveKnob = overrides.controlSize === 'small' ? Math.max(12, knobSize - 2) : overrides.controlSize === 'large' ? knobSize + 2 : knobSize;
+  const trackContainerHeight = resolveControlHeight(undefined, overrides, Math.max(24, effectiveKnob + 8));
 
-  const updateFromClientX = (clientX: number) => {
-    const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const usable = Math.max(1, rect.width - knobSize);
-    const next = snappedSliderValue(clientX - rect.left, knobSize, usable, min, max, step);
-    onChange(next);
+  const updateFromClientX = (clientX: number, rect?: DOMRect | null) => {
+    const r = rect ?? cachedRectRef.current ?? trackRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const usable = Math.max(1, r.width - effectiveKnob);
+    const next = snappedSliderValue(clientX - r.left, effectiveKnob, usable, min, max, step);
+    if (next !== lastValueRef.current) {
+      lastValueRef.current = next;
+      onChange(next);
+    }
   };
 
   const label = formatValue ? formatValue(clamped) : step >= 1 ? String(Math.round(clamped)) : clamped.toFixed(2);
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', opacity: disabled ? 0.45 : 1 }}>
+    <div
+      className={className}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', opacity: disabled ? 0.45 : 1, ...style }}
+    >
       {startIcon && <LGIcon name={startIcon} size={13} style={{ color: 'var(--lg-fg-muted)' }} />}
       <div
         ref={trackRef}
@@ -70,19 +90,25 @@ export function LGGlassSlider({
         aria-valuemax={max}
         aria-valuenow={clamped}
         className="lg-slider-track lg-focusable"
-        onPointerEnter={() => setHovered(true)}
+        onPointerEnter={() => {
+          if (!dragging && isActivelyScrolling()) return;
+          setHovered(true);
+        }}
         onPointerLeave={() => setHovered(false)}
         onPointerDown={(e) => {
           if (disabled) return;
+          const rect = trackRef.current?.getBoundingClientRect() ?? null;
+          cachedRectRef.current = rect;
           e.currentTarget.setPointerCapture(e.pointerId);
           setDragging(true);
-          updateFromClientX(e.clientX);
+          updateFromClientX(e.clientX, rect);
         }}
         onPointerMove={(e) => {
-          if (dragging && !disabled) updateFromClientX(e.clientX);
+          if (dragging && !disabled) updateFromClientX(e.clientX, cachedRectRef.current);
         }}
         onPointerUp={(e) => {
           setDragging(false);
+          cachedRectRef.current = null;
           try {
             e.currentTarget.releasePointerCapture(e.pointerId);
           } catch {
@@ -91,6 +117,7 @@ export function LGGlassSlider({
         }}
         onPointerCancel={(e) => {
           setDragging(false);
+          cachedRectRef.current = null;
           try {
             e.currentTarget.releasePointerCapture(e.pointerId);
           } catch {
@@ -108,7 +135,7 @@ export function LGGlassSlider({
           }
         }}
         style={{
-          height: Math.max(24, knobSize + 8),
+          height: trackContainerHeight,
           '--lg-slider-tint': resolvedTint,
         } as React.CSSProperties}
       >
@@ -117,16 +144,16 @@ export function LGGlassSlider({
           className="lg-slider-fill"
           style={{
             height: trackHeight,
-            width: `calc(${frac * 100}% - ${(frac - 0.5) * knobSize}px)`,
+            width: `calc(${frac * 100}% - ${(frac - 0.5) * effectiveKnob}px)`,
           }}
         />
         <div
           className="lg-slider-knob"
           data-active={engaged ? 'true' : 'false'}
           style={{
-            width: knobSize,
-            height: knobSize,
-            left: `calc(${knobSize / 2}px + ${frac} * (100% - ${knobSize}px))`,
+            width: effectiveKnob,
+            height: effectiveKnob,
+            left: `calc(${effectiveKnob / 2}px + ${frac} * (100% - ${effectiveKnob}px))`,
           }}
         >
           {showsValueBubble && engaged && <span className="lg-slider-bubble">{label}</span>}
@@ -176,6 +203,8 @@ export function LGRangeSlider({
   minSpan = 0,
   tint,
   formatValue = (v) => String(Math.round(v)),
+  className = '',
+  style,
 }: {
   lower: number;
   upper: number;
@@ -186,52 +215,66 @@ export function LGRangeSlider({
   minSpan?: number;
   tint?: string;
   formatValue?: (v: number) => string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const cachedRectRef = useRef<DOMRect | null>(null);
+  const lastRangeRef = useRef<[number, number]>([lower, upper]);
+  lastRangeRef.current = [lower, upper];
   const [active, setActive] = useState<'lower' | 'upper' | null>(null);
-  const resolvedTint = tint ?? colors.accent;
-  const knobSize = 16;
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const knobSize = overrides.controlSize === 'small' ? 14 : overrides.controlSize === 'large' ? 18 : 16;
+  const trackHeight = resolveControlHeight(undefined, overrides, 26);
 
   const span = Math.max(1e-6, max - min);
   const lowF = (lower - min) / span;
   const highF = (upper - min) / span;
 
-  const apply = (clientX: number, thumb: 'lower' | 'upper') => {
-    const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const usable = Math.max(1, rect.width - knobSize);
-    const val = snappedSliderValue(clientX - rect.left, knobSize, usable, min, max, step);
-    if (thumb === 'lower') {
-      onChange([Math.min(upper - minSpan, Math.max(min, val)), upper]);
-    } else {
-      onChange([lower, Math.max(lower + minSpan, Math.min(max, val))]);
+  const apply = (clientX: number, thumb: 'lower' | 'upper', rect?: DOMRect | null) => {
+    const r = rect ?? cachedRectRef.current ?? trackRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const usable = Math.max(1, r.width - knobSize);
+    const val = snappedSliderValue(clientX - r.left, knobSize, usable, min, max, step);
+    const [curLow, curHigh] = lastRangeRef.current;
+    const next: [number, number] =
+      thumb === 'lower'
+        ? [Math.min(curHigh - minSpan, Math.max(min, val)), curHigh]
+        : [curLow, Math.max(curLow + minSpan, Math.min(max, val))];
+    if (next[0] !== curLow || next[1] !== curHigh) {
+      lastRangeRef.current = next;
+      onChange(next);
     }
   };
 
   return (
     <div
       ref={trackRef}
-      className="lg-slider-track"
-      style={{ height: 26, '--lg-slider-tint': resolvedTint } as React.CSSProperties}
+      className={`lg-slider-track ${className}`}
+      style={{ height: trackHeight, '--lg-slider-tint': resolvedTint, ...style } as React.CSSProperties}
       onPointerDown={(e) => {
-        const rect = trackRef.current?.getBoundingClientRect();
+        const rect = trackRef.current?.getBoundingClientRect() ?? null;
         if (!rect) return;
+        cachedRectRef.current = rect;
         const val = snappedSliderValue(e.clientX - rect.left, knobSize, Math.max(1, rect.width - knobSize), min, max, step);
         const thumb = Math.abs(val - lower) <= Math.abs(val - upper) ? 'lower' : 'upper';
         setActive(thumb);
         e.currentTarget.setPointerCapture(e.pointerId);
-        apply(e.clientX, thumb);
+        apply(e.clientX, thumb, rect);
       }}
       onPointerMove={(e) => {
-        if (active) apply(e.clientX, active);
+        if (active) apply(e.clientX, active, cachedRectRef.current);
       }}
       onPointerUp={(e) => {
         setActive(null);
+        cachedRectRef.current = null;
         try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
       }}
       onPointerCancel={(e) => {
         setActive(null);
+        cachedRectRef.current = null;
         try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
       }}
     >
@@ -333,43 +376,51 @@ export function LGColorPicker({
   value,
   onChange,
   presets,
+  className = '',
+  style,
 }: {
   value: string;
   onChange: (hex: string) => void;
   presets?: readonly string[];
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const overrides = useLGOverrides();
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
+  const h = resolveControlHeight(undefined, overrides, 30);
   return (
-    <div ref={wrapRef} style={{ position: 'relative', display: 'inline-block' }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', display: 'inline-block', ...style }}>
       <button
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="lg-subtle-fill lg-focusable"
+        className="lg-subtle-fill lg-color-trigger lg-focusable"
         style={{
           display: 'inline-flex',
           alignItems: 'center',
           gap: 8,
-          height: 30,
+          height: h,
           padding: '0 10px 0 6px',
-          borderRadius: 999,
+          borderRadius: overrides.cornerRadius ?? 999,
           cursor: 'pointer',
         }}
       >
         <span style={{ width: 18, height: 18, borderRadius: 6, background: value, border: '1px solid rgba(255,255,255,0.5)' }} />
         <span className="lg-text-code" style={{ fontSize: 11.5 }}>{value.toUpperCase()}</span>
       </button>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 80, borderRadius: 16, padding: 12 }}
         >
-          <LGColorPickerPanel value={value} onChange={(h) => { onChange(h); }} presets={presets} />
+          <LGColorPickerPanel value={value} onChange={(hVal) => { onChange(hVal); }} presets={presets} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-            <button type="button" className="lg-btn lg-btn--plain" style={{ height: 24, fontSize: 11.5 }} onClick={() => setOpen(false)}>
+            <button type="button" className="lg-btn lg-btn--plain lg-focusable" style={{ height: 24, fontSize: 11.5 }} onClick={() => setOpen(false)}>
               完成
             </button>
           </div>
@@ -393,21 +444,34 @@ export function LGSelectField<T extends string>({
   value,
   onChange,
   placeholder = '请选择…',
+  size,
+  tint,
+  className = '',
   style,
 }: {
   options: ReadonlyArray<LGSelectOption<T>>;
   value: T;
   onChange: (next: T) => void;
   placeholder?: string;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
   style?: React.CSSProperties;
 }) {
   const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
   const current = options.find((o) => o.value === value);
   return (
-    <div ref={wrapRef} style={{ position: 'relative', minWidth: 160, ...style }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', minWidth: 160, ...style }}>
       <button
         type="button"
         aria-haspopup="listbox"
@@ -415,7 +479,7 @@ export function LGSelectField<T extends string>({
         onClick={() => setOpen((o) => !o)}
         className="lg-input-shell lg-input-focus"
         data-focused={open ? 'true' : 'false'}
-        style={{ width: '100%', height: 32, cursor: 'pointer', justifyContent: 'space-between', borderRadius: scaledRadius(8, config) }}
+        style={{ width: '100%', height: h, cursor: 'pointer', justifyContent: 'space-between', borderRadius: r, fontSize: metrics.fontSize * config.fontScale }}
       >
         <span className="lg-row" style={{ gap: 6, minWidth: 0 }}>
           {current?.icon && <LGIcon name={current.icon} size={13} />}
@@ -425,10 +489,11 @@ export function LGSelectField<T extends string>({
         </span>
         <LGIcon name="chevronUpDown" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
       </button>
-      {open && (
+      {presence.mounted && (
         <div
           role="listbox"
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
@@ -449,7 +514,7 @@ export function LGSelectField<T extends string>({
                 type="button"
                 role="option"
                 aria-selected={active}
-                className="lg-sidebar-item"
+                className="lg-sidebar-item lg-focusable"
                 data-selected={active ? 'true' : 'false'}
                 onClick={() => {
                   onChange(opt.value);
@@ -458,7 +523,7 @@ export function LGSelectField<T extends string>({
               >
                 {opt.icon && <LGIcon name={opt.icon} size={13} />}
                 <span style={{ flex: 1 }}>{opt.label}</span>
-                {active && <LGIcon name="check" size={13} style={{ color: colors.accent }} />}
+                {active && <LGIcon name="check" size={13} style={{ color: resolvedTint }} />}
               </button>
             );
           })}
@@ -473,32 +538,55 @@ export function LGMultiSelect<T extends string>({
   values,
   onChange,
   placeholder = '选择多个选项…',
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   options: ReadonlyArray<LGSelectOption<T>>;
   values: T[];
   onChange: (next: T[]) => void;
   placeholder?: string;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const minH = resolveControlHeight(undefined, overrides, Math.max(34, metrics.height));
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
   return (
-    <div ref={wrapRef} style={{ position: 'relative', minWidth: 220 }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', minWidth: 220, ...style }}>
       <div
         role="button"
         tabIndex={0}
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
         className="lg-input-shell lg-input-focus"
         data-focused={open ? 'true' : 'false'}
         style={{
-          minHeight: 34,
+          minHeight: minH,
           height: 'auto',
           padding: '4px 8px',
           flexWrap: 'wrap',
           gap: 5,
           cursor: 'pointer',
-          borderRadius: scaledRadius(8, config),
+          borderRadius: r,
         }}
       >
         {values.length === 0 ? (
@@ -510,6 +598,7 @@ export function LGMultiSelect<T extends string>({
               return (
                 <LGTag
                   key={v}
+                  tint={resolvedTint}
                   label={opt?.label ?? v}
                   onClose={() => onChange(values.filter((x) => x !== v))}
                 />
@@ -519,9 +608,12 @@ export function LGMultiSelect<T extends string>({
         )}
         <LGIcon name="chevronDown" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
       </div>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          role="listbox"
+          aria-multiselectable="true"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 80, borderRadius: 12, padding: 4 }}
         >
           {options.map((opt) => {
@@ -530,14 +622,16 @@ export function LGMultiSelect<T extends string>({
               <button
                 key={opt.value}
                 type="button"
-                className="lg-sidebar-item"
+                role="option"
+                aria-selected={checked}
+                className="lg-sidebar-item lg-focusable"
                 data-selected={checked ? 'true' : 'false'}
                 onClick={() =>
                   onChange(checked ? values.filter((x) => x !== opt.value) : [...values, opt.value])
                 }
               >
                 <span style={{ flex: 1 }}>{opt.label}</span>
-                {checked && <LGIcon name="check" size={13} style={{ color: colors.accent }} />}
+                {checked && <LGIcon name="check" size={13} style={{ color: resolvedTint }} />}
               </button>
             );
           })}
@@ -559,13 +653,29 @@ export function LGTreeSelect({
   selectedID,
   onSelect,
   placeholder = '选择节点…',
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   nodes: readonly LGTreeNode[];
   selectedID: string | null;
   onSelect: (id: string | null) => void;
   placeholder?: string;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { colors, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(nodes.map((n) => n.id)));
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -594,9 +704,16 @@ export function LGTreeSelect({
       const isExp = expanded.has(node.id);
       const q = query.trim().toLowerCase();
       if (!nodeMatches(node, q)) return null;
+      const selected = node.id === selectedID;
       return (
         <div key={node.id}>
           <div
+            role="treeitem"
+            tabIndex={0}
+            aria-selected={selected}
+            aria-expanded={hasChildren ? isExp : undefined}
+            className="lg-interactive-row lg-focusable"
+            data-selected={selected ? 'true' : 'false'}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -606,17 +723,25 @@ export function LGTreeSelect({
               height: 29,
               borderRadius: 8,
               cursor: 'pointer',
-              background: node.id === selectedID ? 'color-mix(in srgb, var(--lg-accent) 16%, transparent)' : 'transparent',
+              ...({ '--lg-row-tint': resolvedTint } as React.CSSProperties),
             }}
             onClick={() => {
               onSelect(node.id);
               setOpen(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onSelect(node.id);
+                setOpen(false);
+              }
             }}
           >
             {hasChildren ? (
               <button
                 type="button"
                 aria-label="展开或折叠"
+                className="lg-tree-expand lg-focusable"
                 onClick={(e) => {
                   e.stopPropagation();
                   setExpanded((prev) => {
@@ -626,15 +751,16 @@ export function LGTreeSelect({
                     return next;
                   });
                 }}
-                style={{ border: 'none', background: 'none', padding: 2, cursor: 'pointer', display: 'inline-flex', color: 'var(--lg-fg-muted)' }}
               >
-                <LGIcon name={isExp ? 'chevronDown' : 'chevronRight'} size={12} />
+                <span className="lg-chevron-rot" data-open={isExp ? 'true' : 'false'}>
+                  <LGIcon name="chevronRight" size={12} />
+                </span>
               </button>
             ) : (
-              <span style={{ width: 16 }} />
+              <span style={{ width: 20 }} />
             )}
-            <LGIcon name={node.icon ?? (hasChildren ? 'cube' : 'file')} size={13} style={{ color: 'var(--lg-accent)' }} />
-            <span style={{ fontSize: 12.5, fontWeight: node.id === selectedID ? 600 : 400 }}>{node.label}</span>
+            <LGIcon name={node.icon ?? (hasChildren ? 'cube' : 'file')} size={13} style={{ color: resolvedTint }} />
+            <span style={{ fontSize: 12.5, fontWeight: selected ? 600 : 400 }}>{node.label}</span>
           </div>
           {hasChildren && isExp && renderNodes(node.children!, depth + 1)}
         </div>
@@ -643,14 +769,22 @@ export function LGTreeSelect({
 
   const label = findLabel(nodes);
   return (
-    <div ref={wrapRef} style={{ position: 'relative', minWidth: 210 }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', minWidth: 210, ...style }}>
       <div
         role="button"
         tabIndex={0}
+        aria-haspopup="tree"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setOpen((o) => !o);
+          }
+        }}
         className="lg-input-shell lg-input-focus"
         data-focused={open ? 'true' : 'false'}
-        style={{ height: 32, cursor: 'pointer', justifyContent: 'space-between' }}
+        style={{ height: h, borderRadius: r, cursor: 'pointer', justifyContent: 'space-between', fontSize: metrics.fontSize * config.fontScale }}
       >
         <span className="lg-row" style={{ gap: 6 }}>
           <LGIcon name="list" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
@@ -673,9 +807,11 @@ export function LGTreeSelect({
           <LGIcon name="chevronDown" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
         </span>
       </div>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          role="tree"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 260, zIndex: 80, borderRadius: 14, padding: 8 }}
         >
           <LGSearchField value={query} onChange={setQuery} placeholder="筛选节点…" compact style={{ marginBottom: 6 }} />
@@ -691,13 +827,29 @@ export function LGCascader({
   path,
   onChange,
   placeholder = '请选择分类路径',
+  size,
+  tint,
+  className = '',
+  style,
 }: {
   nodes: readonly LGTreeNode[];
   path: string[];
   onChange: (nextPath: string[]) => void;
   placeholder?: string;
+  size?: LGControlSize;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
+  const { config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const metrics = LGControlMetrics[resolvedSize];
+  const h = resolveControlHeight(undefined, overrides, metrics.height);
+  const r = resolveCornerRadius(undefined, overrides, 8, config);
+  const resolvedTint = tint ?? overrides.tint;
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const [col0, setCol0] = useState<string | null>(path[0] ?? nodes[0]?.id ?? null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   useClickOutsideAndEscape(wrapRef, open, () => setOpen(false));
@@ -711,7 +863,7 @@ export function LGCascader({
     .join(' / ');
 
   return (
-    <div ref={wrapRef} style={{ position: 'relative', minWidth: 210 }}>
+    <div ref={wrapRef} className={className} style={{ position: 'relative', minWidth: 210, ...style }}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -719,14 +871,23 @@ export function LGCascader({
         onClick={() => setOpen((o) => !o)}
         className="lg-input-shell lg-input-focus"
         data-focused={open ? 'true' : 'false'}
-        style={{ width: '100%', height: 32, cursor: 'pointer', justifyContent: 'space-between' }}
+        style={{
+          width: '100%',
+          height: h,
+          borderRadius: r,
+          cursor: 'pointer',
+          justifyContent: 'space-between',
+          fontSize: metrics.fontSize * config.fontScale,
+          ...(resolvedTint ? ({ '--lg-accent': resolvedTint } as React.CSSProperties) : undefined),
+        }}
       >
         <span className={label ? '' : 'lg-subtle'}>{label || placeholder}</span>
         <LGIcon name="chevronDown" size={13} style={{ color: 'var(--lg-fg-muted)' }} />
       </button>
-      {open && (
+      {presence.mounted && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 80, borderRadius: 14, padding: 6, display: 'flex', gap: 6 }}
         >
           <div style={{ width: 130, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -734,7 +895,7 @@ export function LGCascader({
               <button
                 key={n.id}
                 type="button"
-                className="lg-sidebar-item"
+                className="lg-sidebar-item lg-focusable"
                 data-selected={col0 === n.id ? 'true' : 'false'}
                 onClick={() => {
                   setCol0(n.id);
@@ -757,7 +918,7 @@ export function LGCascader({
                   <button
                     key={c.id}
                     type="button"
-                    className="lg-sidebar-item"
+                    className="lg-sidebar-item lg-focusable"
                     data-selected={path[1] === c.id ? 'true' : 'false'}
                     onClick={() => {
                       onChange([col0!, c.id]);

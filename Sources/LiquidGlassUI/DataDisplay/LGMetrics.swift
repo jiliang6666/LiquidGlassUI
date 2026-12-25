@@ -6,10 +6,23 @@ public struct LGStatPill: View {
     public let label: String
     public let color: Color
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
+
     public init(count: Int, label: String, color: Color) {
         self.count = count
         self.label = label
         self.color = color
+    }
+
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+    }
+
+    private var countAnimation: Animation? {
+        guard allowsMotion else { return nil }
+        return LGMotion.easeOut(overrides.scaledDuration(0.22))
     }
 
     public var body: some View {
@@ -22,9 +35,10 @@ public struct LGStatPill: View {
                 .monospacedDigit()
                 .fontWeight(.semibold)
                 .foregroundStyle(count > 0 ? color : .secondary)
-                .contentTransition(.numericText(value: Double(count)))
+                .contentTransition(allowsMotion ? .numericText(value: Double(count)) : .identity)
+                .animation(countAnimation, value: count)
         }
-        .font(.system(size: 11, weight: .medium))
+        .font(.system(size: config.scaledFont(11), weight: .medium, design: config.fontDesign))
         .fixedSize()
         .lineLimit(1)
         .padding(.vertical, 2)
@@ -49,7 +63,10 @@ public struct LGMetricTile: View {
     public var labelWeight: Font.Weight
     public var contentSpacing: CGFloat
     public var labelSpacing: CGFloat
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
 
     public init(
         label: String,
@@ -77,36 +94,51 @@ public struct LGMetricTile: View {
         self.labelSpacing = labelSpacing
     }
 
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+    }
+
+    private var valueAnimation: Animation? {
+        guard allowsMotion else { return nil }
+        let scale = overrides.resolvedAnimationScale()
+        return .spring(
+            response: max(0.18, config.motion.response * 1.2) * scale,
+            dampingFraction: config.motion.damping
+        )
+    }
+
     public var body: some View {
         switch container {
         case .card:
             content
-                .padding(.horizontal, LG.Space.md)
-                .padding(.vertical, LG.Space.sm + 2)
-                .lgCard(radius: LG.Radius.md, tint: tint)
+                .padding(.horizontal, config.scaledSpace(LG.Space.md))
+                .padding(.vertical, config.scaledSpace(LG.Space.sm + 2))
+                .lgCard(radius: LG.Radius.md, tint: tint ?? overrides.tint)
         case .inline:
             content
         }
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: contentSpacing) {
+        let metricDesign: Font.Design = config.fontDesign == .default ? .rounded : config.fontDesign
+        return VStack(alignment: .leading, spacing: contentSpacing) {
             HStack(spacing: labelSpacing) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: config.scaledFont(10), weight: .semibold))
                         .accessibilityHidden(true)
                 }
                 Text(label)
-                    .font(.system(size: 11, weight: labelWeight))
+                    .font(.system(size: config.scaledFont(11), weight: labelWeight, design: config.fontDesign))
             }
             .foregroundStyle(.secondary)
 
             Text(value)
-                .font(.system(size: valueSize, weight: valueWeight, design: .rounded))
+                .font(.system(size: config.scaledFont(valueSize), weight: valueWeight, design: metricDesign))
                 .monospacedDigit()
                 .foregroundStyle(color)
-                .contentTransition(reduceMotion ? .identity : .numericText())
+                .contentTransition(allowsMotion ? .numericText() : .identity)
+                .animation(valueAnimation, value: value)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }
@@ -145,6 +177,8 @@ public struct LGMetricBand: View {
     public var showsDividers: Bool
 
     @Environment(\.lgThemeTokens) private var theme
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(metrics: [LGMetric], showsDividers: Bool = true) {
@@ -152,24 +186,39 @@ public struct LGMetricBand: View {
         self.showsDividers = showsDividers
     }
 
+    private var allowsMotion: Bool {
+        !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
+    }
+
+    private var valueAnimation: Animation? {
+        guard allowsMotion else { return nil }
+        let scale = overrides.resolvedAnimationScale()
+        return .spring(
+            response: max(0.18, config.motion.response * 1.2) * scale,
+            dampingFraction: config.motion.damping
+        )
+    }
+
     public var body: some View {
+        let metricDesign: Font.Design = config.fontDesign == .default ? .rounded : config.fontDesign
         HStack(spacing: 0) {
             ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric.label)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: config.scaledFont(10), weight: .medium, design: config.fontDesign))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Text(metric.value)
-                        .font(.system(size: 21, weight: .semibold, design: .rounded))
+                        .font(.system(size: config.scaledFont(21), weight: .semibold, design: metricDesign))
                         .monospacedDigit()
                         .foregroundStyle(metric.tint)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .contentTransition(allowsMotion ? .numericText() : .identity)
+                        .animation(valueAnimation, value: metric.value)
                     if let detail = metric.detail {
                         Text(detail)
-                            .font(.system(size: 10))
+                            .font(.system(size: config.scaledFont(10), design: config.fontDesign))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }

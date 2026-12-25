@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { useClickOutsideAndEscape } from '../core/hooks.ts';
+import { useClickOutsideAndEscape, usePresence } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
-import { scaledRadius } from '../core/spec.ts';
+import { resolveControlHeight, resolveCornerRadius, scaledRadius } from '../core/spec.ts';
 import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGIconButton } from './Buttons.tsx';
 
@@ -329,6 +329,12 @@ export function LGAutocomplete({
   const filtered = suggestions.filter(
     (s) => s.toLowerCase().includes(value.trim().toLowerCase()) && s.toLowerCase() !== value.trim().toLowerCase()
   );
+  const isOpen = open && filtered.length > 0;
+  const presence = usePresence(isOpen, 140);
+  const lastItemsRef = useRef<string[]>([]);
+  if (filtered.length > 0) lastItemsRef.current = filtered;
+  const displayItems = filtered.length > 0 ? filtered : lastItemsRef.current;
+
   return (
     <div ref={wrapRef} style={{ position: 'relative', width: '100%' }}>
       <LGInput
@@ -340,9 +346,10 @@ export function LGAutocomplete({
         placeholder={placeholder}
         prefix={<LGIcon name="search" size={13} />}
       />
-      {open && filtered.length > 0 && (
+      {presence.mounted && displayItems.length > 0 && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
           style={{
             position: 'absolute',
             top: 'calc(100% + 6px)',
@@ -355,7 +362,7 @@ export function LGAutocomplete({
             overflowY: 'auto',
           }}
         >
-          {filtered.map((item) => (
+          {displayItems.map((item) => (
             <button
               key={item}
               type="button"
@@ -363,7 +370,7 @@ export function LGAutocomplete({
                 onChange(item);
                 setOpen(false);
               }}
-              className="lg-sidebar-item"
+              className="lg-sidebar-item lg-focusable"
               style={{ height: 30, padding: '0 10px' }}
             >
               {item}
@@ -388,20 +395,29 @@ export function LGMentionInput({
 }) {
   const match = value.match(/(?:^|\s)@([^\s@]*)$/);
   const filtered = match ? candidates.filter((c) => c.toLowerCase().includes(match[1].toLowerCase())) : [];
+  const isOpen = Boolean(match && filtered.length > 0);
+  const presence = usePresence(isOpen, 140);
+  const lastItemsRef = useRef<string[]>([]);
+  if (filtered.length > 0) lastItemsRef.current = filtered;
+  const displayItems = filtered.length > 0 ? filtered : lastItemsRef.current;
+
   return (
     <div style={{ position: 'relative', width: '100%' }}>
       <LGTextEditor value={value} onChange={onChange} placeholder={placeholder} rows={2} />
-      {match && filtered.length > 0 && (
+      {presence.mounted && displayItems.length > 0 && (
         <div
-          className="lg-popover-glass"
+          className="lg-popover-glass lg-popover-animated"
+          data-state={presence.state}
+          data-placement="top"
           style={{ position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, zIndex: 60, borderRadius: 12, padding: 4, minWidth: 160 }}
         >
-          {filtered.map((name) => (
+          {displayItems.map((name) => (
             <button
               key={name}
               type="button"
-              className="lg-sidebar-item"
+              className="lg-sidebar-item lg-focusable"
               onClick={() => {
+                if (!match) return;
                 const prefix = value.slice(0, value.length - match[1].length - 1);
                 onChange(`${prefix}@${name} `);
               }}
@@ -456,14 +472,22 @@ export function LGStatusChip({
   label,
   tone = 'info',
   icon,
+  tint,
+  className = '',
+  style,
 }: {
   label: string;
   tone?: 'info' | 'success' | 'warning' | 'danger' | 'neutral';
   icon?: string;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, isDark } = useLGTheme();
+  const overrides = useLGOverrides();
   const c =
-    tone === 'info'
+    tint ??
+    (tone === 'info'
       ? colors.info
       : tone === 'success'
         ? colors.success
@@ -471,14 +495,19 @@ export function LGStatusChip({
           ? colors.warning
           : tone === 'danger'
             ? colors.danger
-            : undefined;
+            : overrides.tint);
+  const pad = overrides.controlSize === 'small' ? '2px 7px' : overrides.controlSize === 'large' ? '4px 11px' : undefined;
   return (
     <span
-      className="lg-chip"
+      className={`lg-chip ${className}`}
       style={{
         color: c ?? 'var(--lg-fg-muted)',
         background: c ? `color-mix(in srgb, ${c} ${isDark ? 24 : 13}%, transparent)` : 'color-mix(in srgb, var(--lg-fg) 8%, transparent)',
         border: `0.6px solid ${c ? `color-mix(in srgb, ${c} 34%, transparent)` : 'transparent'}`,
+        ...(overrides.cornerRadius !== undefined ? { borderRadius: overrides.cornerRadius } : undefined),
+        ...(overrides.controlHeight !== undefined ? { height: resolveControlHeight(undefined, overrides, 24) } : undefined),
+        ...(pad ? { padding: pad } : undefined),
+        ...style,
       }}
     >
       {icon ? (
@@ -496,34 +525,34 @@ export function LGFilterChip({
   selected,
   onClick,
   icon,
+  tint,
+  className = '',
+  style,
 }: {
   label: string;
   selected: boolean;
   onClick: () => void;
   icon?: string;
+  tint?: string;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors, isDark, usesDynamicGlass } = useLGTheme();
+  const { colors } = useLGTheme();
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint ?? colors.accent;
+  const pad = overrides.controlSize === 'small' ? '2px 8px' : overrides.controlSize === 'large' ? '5px 12px' : undefined;
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      className="lg-chip lg-focusable"
+      className={`lg-chip lg-filter-chip lg-focusable ${className}`}
       style={{
-        cursor: 'pointer',
-        border: selected
-          ? `0.7px solid color-mix(in srgb, ${colors.accent} ${usesDynamicGlass ? 36 : 52}%, ${usesDynamicGlass ? 'rgba(255,255,255,0.45)' : 'transparent'})`
-          : (usesDynamicGlass
-              ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.65)'}`
-              : '0.6px solid color-mix(in srgb, var(--lg-border) 75%, transparent)'),
-        background: selected
-          ? `color-mix(in srgb, ${colors.accent} ${isDark ? 26 : 15}%, transparent)`
-          : (usesDynamicGlass
-              ? (isDark
-                  ? 'linear-gradient(to bottom, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.05))'
-                  : 'linear-gradient(to bottom, rgba(255, 255, 255, 0.48), rgba(var(--lg-window-base-rgb), 0.24))')
-              : 'rgba(var(--lg-window-base-rgb), 0.45)'),
-        color: selected ? colors.accent : 'var(--lg-fg-muted)',
+        ...({ '--lg-chip-tint': resolvedTint } as React.CSSProperties),
+        ...(overrides.cornerRadius !== undefined ? { borderRadius: overrides.cornerRadius } : undefined),
+        ...(overrides.controlHeight !== undefined ? { height: resolveControlHeight(undefined, overrides, 26) } : undefined),
+        ...(pad ? { padding: pad } : undefined),
+        ...style,
       }}
     >
       {icon && <LGIcon name={icon} size={12} />}
@@ -536,39 +565,43 @@ export function LGTag({
   label,
   tint,
   onClose,
+  className = '',
+  style,
 }: {
   label: string;
   tint?: string;
   onClose?: () => void;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, isDark, config } = useLGTheme();
-  const c = tint ?? colors.accent;
+  const overrides = useLGOverrides();
+  const c = tint ?? overrides.tint ?? colors.accent;
+  const r = resolveCornerRadius(undefined, overrides, 6, config);
+  const pad = overrides.controlSize === 'small' ? '1px 6px' : overrides.controlSize === 'large' ? '4px 10px' : '2px 8px';
   return (
     <span
-      className="lg-chip"
+      className={`lg-chip ${className}`}
       style={{
-        padding: '2px 8px',
-        borderRadius: scaledRadius(6, config),
+        padding: pad,
+        borderRadius: r,
         color: c,
         background: `color-mix(in srgb, ${c} ${isDark ? 22 : 12}%, transparent)`,
         border: `0.6px solid color-mix(in srgb, ${c} 28%, transparent)`,
+        ...(overrides.controlHeight !== undefined ? { height: resolveControlHeight(undefined, overrides, 22) } : undefined),
+        ...style,
       }}
     >
       <span>{label}</span>
       {onClose && (
         <button
           type="button"
-          onClick={onClose}
-          aria-label={`移除 ${label}`}
-          style={{
-            border: 'none',
-            background: 'none',
-            padding: 0,
-            color: 'inherit',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            opacity: 0.72,
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
           }}
+          aria-label={`移除 ${label}`}
+          className="lg-tag-close lg-focusable"
         >
           <LGIcon name="close" size={11} />
         </button>

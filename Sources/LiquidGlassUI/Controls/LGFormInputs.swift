@@ -623,7 +623,7 @@ public struct LGAutocomplete: View {
 
     public var body: some View {
         let effectiveTint = tint ?? overrides.tint
-        let rowHoverFill = effectiveTint?.opacity(theme.isDark ? 0.18 : 0.12) ?? theme.selectionFill
+        let rowHoverFill = effectiveTint?.opacity(theme.isDark ? 0.16 : 0.10) ?? theme.selectionFill.opacity(0.58)
 
         return VStack(alignment: .leading, spacing: 4) {
             LGInput(

@@ -13,13 +13,15 @@ private struct LGGlassCardModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var usesGlass: Bool { theme.usesDynamicGlass(reduceTransparency: reduceTransparency) }
 
     func body(content: Content) -> some View {
         content.background {
-            let effectiveRadius = config.customCardRadius ?? config.scaledRadius(radius)
+            let effectiveRadius = config.customCardRadius.map { max(0, $0) }
+                ?? overrides.resolvedCornerRadius(base: radius, config: config)
             let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
             shape
                 .fill(fillStyle)
@@ -92,20 +94,11 @@ private struct LGGlassCardModifier: ViewModifier {
                 .shadow(
                     color: .black.opacity(
                         (elevated
-                            ? (scheme == .dark ? 0.26 : 0.08)
-                            : (scheme == .dark ? 0.16 : (usesGlass ? 0.045 : 0.05))) * config.shadowIntensity
+                            ? (scheme == .dark ? 0.42 : 0.15)
+                            : (scheme == .dark ? 0.25 : (usesGlass ? 0.085 : 0.09))) * config.shadowIntensity
                     ),
-                    radius: elevated ? 6 : 2.5,
-                    y: elevated ? 3 : 1
-                )
-                .shadow(
-                    color: .black.opacity(
-                        (elevated
-                            ? (scheme == .dark ? 0.38 : 0.14)
-                            : (scheme == .dark ? 0.22 : (usesGlass ? 0.075 : 0.08))) * config.shadowIntensity
-                    ),
-                    radius: elevated ? 22 : (usesGlass ? 12 : 6),
-                    y: elevated ? 10 : (usesGlass ? 4 : 2)
+                    radius: elevated ? 18 : (usesGlass ? 10 : 5),
+                    y: elevated ? 8 : (usesGlass ? 3.5 : 2)
                 )
         }
     }

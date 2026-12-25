@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ensureScrollActivityTracker, isActivelyScrolling, usePresence } from '../core/hooks.ts';
 import { LGGlassSurface } from '../surfaces/Surfaces.tsx';
 
 interface TooltipState {
@@ -36,20 +37,22 @@ const TooltipContext = createContext<TooltipCtx>({ show: () => {}, hide: () => {
 /** Isolated leaf portal so hovering tooltips NEVER re-renders the host app tree. */
 function LGTooltipPortal({ store }: { store: TooltipStore }) {
   const [state, setState] = useState<TooltipState | null>(null);
+  const isVisible = state !== null;
+
+  useEffect(() => store.subscribe(setState), [store]);
 
   useEffect(() => {
-    const unsub = store.subscribe(setState);
+    if (!isVisible) return;
     const dismiss = () => store.emit(null);
-    window.addEventListener('scroll', dismiss, true);
+    window.addEventListener('scroll', dismiss, { capture: true, passive: true });
     window.addEventListener('blur', dismiss);
-    window.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('pointerdown', dismiss, { capture: true, passive: true });
     return () => {
-      unsub();
-      window.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('scroll', dismiss, { capture: true });
       window.removeEventListener('blur', dismiss);
-      window.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('pointerdown', dismiss, { capture: true });
     };
-  }, [store]);
+  }, [isVisible, store]);
 
   if (!state || typeof document === 'undefined') return null;
 
@@ -100,10 +103,14 @@ export function LGTooltipProvider({ children }: { children: React.ReactNode }) {
   if (!storeRef.current) storeRef.current = new TooltipStore();
   const store = storeRef.current;
 
+  useEffect(() => {
+    ensureScrollActivityTracker();
+  }, []);
+
   const ctx = useMemo<TooltipCtx>(
     () => ({
       show: (text, el, edge = 'top') => {
-        if (!text) return;
+        if (!text || isActivelyScrolling()) return;
         store.emit({ text, rect: el.getBoundingClientRect(), edge });
       },
       hide: () => store.emit(null),
@@ -159,11 +166,16 @@ export function LGHoverCard({
   maxWidth?: number;
 }) {
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, 140);
   const timerRef = useRef<number | undefined>(undefined);
 
   const scheduleOpen = () => {
+    if (isActivelyScrolling()) return;
     window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setOpen(true), 220);
+    timerRef.current = window.setTimeout(() => {
+      if (isActivelyScrolling()) return;
+      setOpen(true);
+    }, 220);
   };
   const scheduleClose = () => {
     window.clearTimeout(timerRef.current);
@@ -179,7 +191,7 @@ export function LGHoverCard({
       onPointerLeave={scheduleClose}
     >
       {trigger}
-      {open && (
+      {presence.mounted && (
         <div
           style={{
             position: 'absolute',
@@ -190,14 +202,15 @@ export function LGHoverCard({
             width: maxWidth,
           }}
         >
-          <LGGlassSurface
-            variant="regular"
-            cornerRadius={14}
-            padding={14}
-            style={{ animation: 'lg-pop-in 150ms var(--lg-motion-ease)' }}
+          <div
+            className="lg-popover-animated"
+            data-state={presence.state}
+            data-placement={edge === 'top' ? 'top' : 'bottom'}
           >
-            {content}
-          </LGGlassSurface>
+            <LGGlassSurface variant="regular" cornerRadius={14} padding={14}>
+              {content}
+            </LGGlassSurface>
+          </div>
         </div>
       )}
     </span>

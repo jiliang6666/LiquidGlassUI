@@ -59,6 +59,7 @@ public struct LGBarChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartSyncGroup) private var syncGroup
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.colorScheme) private var scheme
@@ -156,14 +157,16 @@ public struct LGBarChart: View {
     }
 
     private func seriesColor(_ idx: Int, _ item: LGBarSeries) -> Color {
-        item.color ?? LGChartPalette.color(at: idx, scheme: scheme, theme: theme, highContrast: contrast == .increased)
+        item.color
+            ?? (idx == 0 ? overrides.tint : nil)
+            ?? LGChartPalette.color(at: idx, scheme: scheme, theme: theme, highContrast: contrast == .increased)
     }
 
     private func singleBarColor(at idx: Int) -> Color {
         if idx < data.count, let color = data[idx].color {
             return color
         }
-        return theme.accent
+        return overrides.resolvedTint(fallback: theme.accent)
     }
 
     private func updateHover(_ index: Int?, count: Int) {
@@ -248,7 +251,7 @@ public struct LGBarChart: View {
                     entries: entries,
                     trailingHint: clampedActive.map { $0 < labels.count ? labels[$0] : "#\($0 + 1)" }
                 ) { toggledID in
-                    withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.16)) {
+                    withAnimation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                         if hiddenSeriesIDs.contains(toggledID) {
                             hiddenSeriesIDs.remove(toggledID)
                         } else if visibleSeries.count > 1 {
@@ -433,19 +436,19 @@ public struct LGBarChart: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let loc):
+                            guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                             updateHover(LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: slotCount), count: slotCount)
                         case .ended:
                             updateHover(nil, count: slotCount)
                         }
                     }
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { drag in
-                                updateHover(LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: slotCount), count: slotCount)
-                            }
-                            .onEnded { _ in
-                                updateHover(nil, count: slotCount)
-                            }
+                    .lgChartScrubGesture(
+                        onScrub: { location in
+                            updateHover(LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: slotCount), count: slotCount)
+                        },
+                        onEnd: {
+                            updateHover(nil, count: slotCount)
+                        }
                     )
                 }
                 .frame(height: plotHeight)
@@ -480,7 +483,7 @@ public struct LGBarChart: View {
                 HStack(spacing: 8) {
                     Text(label)
                         .font(.system(size: config.scaledFont(11), weight: isHovered ? .semibold : .regular, design: config.fontDesign))
-                        .foregroundStyle(isHovered ? theme.accent : .secondary)
+                        .foregroundStyle(isHovered ? overrides.resolvedTint(fallback: theme.accent) : .secondary)
                         .frame(width: 74, alignment: .trailing)
                         .lineLimit(1)
 
@@ -540,7 +543,12 @@ public struct LGBarChart: View {
                 }
                 .contentShape(Rectangle())
                 .onHover { hovering in
-                    updateHover(hovering ? idx : (localHoveredIndex == idx ? nil : localHoveredIndex), count: slotCount)
+                    if hovering {
+                        guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                        updateHover(idx, count: slotCount)
+                    } else if localHoveredIndex == idx {
+                        updateHover(nil, count: slotCount)
+                    }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -577,6 +585,7 @@ public struct LGDonutChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -611,7 +620,9 @@ public struct LGDonutChart: View {
     }
 
     private func paletteColor(_ index: Int, override: Color?) -> Color {
-        override ?? LGChartPalette.color(at: index, scheme: scheme, theme: theme, highContrast: contrast == .increased)
+        override
+            ?? (index == 0 ? overrides.tint : nil)
+            ?? LGChartPalette.color(at: index, scheme: scheme, theme: theme, highContrast: contrast == .increased)
     }
 
     private struct SliceGeometry: Identifiable {
@@ -758,6 +769,7 @@ public struct LGDonutChart: View {
                         .onContinuousHover { phase in
                             switch phase {
                             case .active(let loc):
+                                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                 let next = hitSlice(at: loc, in: CGSize(width: size, height: size), innerRatio: effectiveInnerRatio, slices: slices)?.id
                                 if hoveredID != next { hoveredID = next }
                             case .ended:
@@ -766,13 +778,13 @@ public struct LGDonutChart: View {
                         }
                         .onTapGesture { location in
                             if let hit = hitSlice(at: location, in: CGSize(width: size, height: size), innerRatio: effectiveInnerRatio, slices: slices) {
-                                withAnimation(reduceMotion ? nil : LGMotion.springy(0.22)) {
+                                withAnimation(LGChartMotion.spring(base: 0.22, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                                     selectedID = selectedID == hit.id ? nil : hit.id
                                 }
                                 onSelect?(hit.item)
                             }
                         }
-                        .animation(reduceMotion ? nil : LGMotion.springy(0.22), value: activeID)
+                        .animation(LGChartMotion.spring(base: 0.22, config: config, overrides: overrides, reduceMotion: reduceMotion), value: activeID)
 
                         if effectiveInnerRatio >= 0.45 {
                             let displayedValue: String? = {
@@ -810,11 +822,13 @@ public struct LGDonutChart: View {
                                             }
                                             .frame(width: size * effectiveInnerRatio * 0.88, height: size * effectiveInnerRatio * 0.88)
                                     }
+                                    let allowsMetricMotion = !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
                                     VStack(spacing: 1) {
                                         Text(displayedValue)
                                             .font(.system(size: max(13, size * 0.145), weight: .semibold, design: .rounded).monospacedDigit())
                                             .foregroundStyle(.primary)
-                                            .contentTransition(reduceMotion ? .identity : .numericText())
+                                            .contentTransition(allowsMetricMotion ? .numericText() : .identity)
+                                            .animation(LGChartMotion.transition(base: 0.16, config: config, overrides: overrides, reduceMotion: reduceMotion), value: displayedValue)
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.7)
                                         if let displayedTitle {
@@ -840,7 +854,7 @@ public struct LGDonutChart: View {
                             let color = paletteColor(idx, override: item.color)
                             let emphasized = activeID == item.id
                             Button {
-                                withAnimation(reduceMotion ? nil : LGMotion.easeOut(0.18)) {
+                                withAnimation(LGChartMotion.transition(base: 0.18, config: config, overrides: overrides, reduceMotion: reduceMotion)) {
                                     if isHidden {
                                         hiddenIDs.remove(item.id)
                                     } else if activeSegments.count > 1 {
@@ -868,6 +882,7 @@ public struct LGDonutChart: View {
                             .buttonStyle(.plain)
                             .onHover { hovering in
                                 if hovering {
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     if !isHidden && hoveredID != item.id {
                                         hoveredID = item.id
                                     }
@@ -962,6 +977,7 @@ public struct LGRangeBarChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -1009,9 +1025,10 @@ public struct LGRangeBarChart: View {
     private func colorFor(_ item: LGRangeBarItem, index: Int) -> Color {
         if let color = item.color { return color }
         if let group = item.group, let groupIdx = groupOrder.firstIndex(of: group) {
+            if groupIdx == 0, let overrideTint = overrides.tint { return overrideTint }
             return LGChartPalette.color(at: groupIdx, scheme: scheme, theme: theme, highContrast: contrast == .increased)
         }
-        return LGChartPalette.color(at: 0, scheme: scheme, theme: theme, highContrast: contrast == .increased)
+        return overrides.tint ?? LGChartPalette.color(at: 0, scheme: scheme, theme: theme, highContrast: contrast == .increased)
     }
 
     public var body: some View {
@@ -1097,7 +1114,7 @@ public struct LGRangeBarChart: View {
                         HStack(spacing: 8) {
                             Text(item.label)
                                 .font(.system(size: config.scaledFont(11), weight: isHovered ? .semibold : .regular, design: config.fontDesign))
-                                .foregroundStyle(isHovered ? theme.accent : .secondary)
+                                .foregroundStyle(isHovered ? overrides.resolvedTint(fallback: theme.accent) : .secondary)
                                 .frame(width: 82, alignment: .trailing)
                                 .lineLimit(1)
 
@@ -1160,7 +1177,12 @@ public struct LGRangeBarChart: View {
                         }
                         .contentShape(Rectangle())
                         .onHover { hovering in
-                            hoveredIndex = hovering ? idx : (hoveredIndex == idx ? nil : hoveredIndex)
+                            if hovering {
+                                guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                                if hoveredIndex != idx { hoveredIndex = idx }
+                            } else if hoveredIndex == idx {
+                                hoveredIndex = nil
+                            }
                         }
                     }
 
@@ -1247,19 +1269,19 @@ public struct LGRangeBarChart: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     let next = LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: items.count)
                                     if hoveredIndex != next { hoveredIndex = next }
                                 case .ended:
                                     if hoveredIndex != nil { hoveredIndex = nil }
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        let next = LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: items.count)
-                                        if hoveredIndex != next { hoveredIndex = next }
-                                    }
-                                    .onEnded { _ in if hoveredIndex != nil { hoveredIndex = nil } }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    let next = LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: items.count)
+                                    if hoveredIndex != next { hoveredIndex = next }
+                                },
+                                onEnd: { if hoveredIndex != nil { hoveredIndex = nil } }
                             )
                         }
                         .frame(height: plotHeight)
@@ -1303,6 +1325,7 @@ public struct LGWaterfallChart: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgChartStyle) private var chartStyle
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -1341,7 +1364,7 @@ public struct LGWaterfallChart: View {
             return custom
         }
         if step.isTotal {
-            return theme.accent
+            return overrides.resolvedTint(fallback: theme.accent)
         }
         return step.isPositive ? theme.success : theme.danger
     }
@@ -1495,19 +1518,19 @@ public struct LGWaterfallChart: View {
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let loc):
+                                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
                                     let next = LGChartMath.nearestBandIndex(forX: loc.x, in: size.width, count: steps.count)
                                     if hoveredIndex != next { hoveredIndex = next }
                                 case .ended:
                                     if hoveredIndex != nil { hoveredIndex = nil }
                                 }
                             }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { drag in
-                                        let next = LGChartMath.nearestBandIndex(forX: drag.location.x, in: size.width, count: steps.count)
-                                        if hoveredIndex != next { hoveredIndex = next }
-                                    }
-                                    .onEnded { _ in if hoveredIndex != nil { hoveredIndex = nil } }
+                            .lgChartScrubGesture(
+                                onScrub: { location in
+                                    let next = LGChartMath.nearestBandIndex(forX: location.x, in: size.width, count: steps.count)
+                                    if hoveredIndex != next { hoveredIndex = next }
+                                },
+                                onEnd: { if hoveredIndex != nil { hoveredIndex = nil } }
                             )
                         }
                         .frame(height: plotHeight)

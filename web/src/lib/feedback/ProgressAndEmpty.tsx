@@ -1,30 +1,99 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import { mixLinear, parseHex, toHex } from '../core/color.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { scaledRadius } from '../core/spec.ts';
-import { useLGTheme } from '../core/theme.tsx';
+import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
 import { LGButton } from '../controls/Buttons.tsx';
+
+function auroraGradientStart(color: string, secondary: string): string {
+  const parsedColor = parseHex(color);
+  const parsedSecondary = parseHex(secondary);
+  if (parsedColor && parsedSecondary) {
+    return toHex(mixLinear(parsedColor, parsedSecondary, 0.22));
+  }
+  return `color-mix(in srgb, ${color} 78%, ${secondary})`;
+}
 
 export function LGGradientProgressBar({
   progress,
   height = 8,
   tint,
+  glow = true,
+  className = '',
+  style,
 }: {
   progress: number;
   height?: number;
   tint?: string;
+  glow?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
-  const pct = Math.min(100, Math.max(0, progress * 100));
-  const c = tint ?? colors.accent;
+  const { colors, isDark, usesDynamicGlass, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const safeProgress = Number.isFinite(progress) ? progress : 0;
+  const pct = Math.min(100, Math.max(0, safeProgress * 100));
+  const c = tint ?? overrides.tint ?? colors.accent;
+  const isDefaultAccent = c === colors.accent;
+  const fillGradient = isDefaultAccent
+    ? `linear-gradient(90deg, ${colors.accentSecondary}, ${c})`
+    : `linear-gradient(90deg, color-mix(in srgb, ${c} 78%, ${colors.accentSecondary}), ${c})`;
+  const haloAlpha = Math.min(100, Math.max(0, Math.round(42 * config.shadowIntensity)));
+  const topHairline = `inset 0 0.6px 0 rgba(255, 255, 255, ${isDark ? 0.28 : 0.45})`;
+  const instant = config.motion === 'instant';
+
+  const trackStyle: React.CSSProperties = usesDynamicGlass
+    ? {
+        background: isDark
+          ? 'rgba(255, 255, 255, 0.11)'
+          : 'color-mix(in srgb, var(--lg-fg) 7.5%, rgba(255, 255, 255, 0.32))',
+        border: `0.5px solid ${isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.52)'}`,
+        boxShadow: 'none',
+      }
+    : {
+        background: `color-mix(in srgb, var(--lg-fg) ${isDark ? 16 : 11}%, transparent)`,
+        border: 'none',
+        boxShadow: 'none',
+      };
+
+  const fillStyle: React.CSSProperties = usesDynamicGlass
+    ? {
+        backgroundColor: 'transparent',
+        backgroundImage: fillGradient,
+        boxShadow:
+          pct <= 0
+            ? 'none'
+            : glow && haloAlpha > 0
+              ? `${topHairline}, 0 2px 9px color-mix(in srgb, ${c} ${haloAlpha}%, transparent)`
+              : topHairline,
+      }
+    : {
+        backgroundColor: c,
+        backgroundImage: 'none',
+        boxShadow: 'none',
+      };
+
   return (
-    <div style={{ width: '100%', height, borderRadius: 999, background: 'color-mix(in srgb, var(--lg-fg) 10%, transparent)', overflow: 'hidden' }}>
+    <div
+      className={`lg-progress-track ${className}`.trim()}
+      data-glass={usesDynamicGlass ? 'true' : 'false'}
+      style={{
+        width: '100%',
+        height,
+        borderRadius: 999,
+        ...trackStyle,
+        ...style,
+      }}
+    >
       <div
+        className="lg-progress-fill"
+        data-glass={usesDynamicGlass ? 'true' : 'false'}
         style={{
           height: '100%',
           width: `${pct}%`,
           borderRadius: 999,
-          background: `linear-gradient(90deg, ${c}, ${colors.accentSecondary})`,
-          transition: 'width 260ms var(--lg-motion-ease)',
+          transition: instant ? 'none' : 'width 260ms var(--lg-motion-ease)',
+          ...fillStyle,
         }}
       />
     </div>
@@ -36,23 +105,201 @@ export function LGProgress({
   status = 'normal',
   label,
   showsPercent = true,
+  variant = 'line',
+  size,
+  lineWidth,
+  tint,
+  glow = true,
+  className = '',
+  style,
 }: {
   progress: number;
   status?: 'normal' | 'success' | 'warning' | 'danger';
   label?: string;
   showsPercent?: boolean;
+  variant?: 'line' | 'circle' | 'dashboard';
+  size?: number;
+  lineWidth?: number;
+  tint?: string;
+  glow?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
-  const c = status === 'success' ? colors.success : status === 'warning' ? colors.warning : status === 'danger' ? colors.danger : colors.accent;
+  const uid = useId().replace(/:/g, '');
+  const { colors, isDark, usesDynamicGlass, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const safeProgress = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
+  const pct = Math.round(safeProgress * 100);
+  const c =
+    status === 'success'
+      ? colors.success
+      : status === 'warning'
+        ? colors.warning
+        : status === 'danger'
+          ? colors.danger
+          : (tint ?? overrides.tint ?? colors.accent);
+
+  if (variant === 'line') {
+    return (
+      <div
+        role="progressbar"
+        aria-label={label ?? '进度'}
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className={`lg-progress ${className}`.trim()}
+        data-glass={usesDynamicGlass ? 'true' : 'false'}
+        style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%', ...style }}
+      >
+        {(label || showsPercent) && (
+          <div className="lg-row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+            <span className="lg-muted">{label ?? ''}</span>
+            {showsPercent && <span className="lg-tabular" style={{ fontWeight: 600, color: c }}>{pct}%</span>}
+          </div>
+        )}
+        <LGGradientProgressBar progress={safeProgress} height={lineWidth ?? 8} tint={c} glow={glow} />
+      </div>
+    );
+  }
+
+  const isDashboard = variant === 'dashboard';
+  const resolvedSize = size ?? (isDashboard ? 108 : 96);
+  const stroke = lineWidth ?? 8;
+  const cx = resolvedSize / 2;
+  const cy = resolvedSize / 2;
+  const r = Math.max(2, (resolvedSize - stroke) / 2);
+  const sweep = isDashboard ? 0.75 : 1;
+  const startDeg = isDashboard ? 135 : -90;
+  const circ = 2 * Math.PI * r;
+  const trackLen = circ * sweep;
+  const activeLen = trackLen * safeProgress;
+  const gradId = `lg-progress-arc-${uid}`;
+  const gradStart = c === colors.accent ? colors.accentSecondary : auroraGradientStart(c, colors.accentSecondary);
+  const haloAlpha = Math.min(100, Math.max(0, Math.round(36 * config.shadowIntensity)));
+  const dashTransition = config.motion === 'instant' ? 'none' : 'stroke-dasharray 280ms var(--lg-motion-ease)';
+  const showActive = safeProgress > 0.002;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
-      {(label || showsPercent) && (
-        <div className="lg-row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-          <span className="lg-muted">{label ?? ''}</span>
-          {showsPercent && <span className="lg-tabular" style={{ fontWeight: 600, color: c }}>{Math.round(progress * 100)}%</span>}
-        </div>
-      )}
-      <LGGradientProgressBar progress={progress} tint={c} />
+    <div
+      role="progressbar"
+      aria-label={label ?? '进度'}
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      className={`lg-progress lg-progress--${variant} ${className}`.trim()}
+      data-glass={usesDynamicGlass ? 'true' : 'false'}
+      style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 4, ...style }}
+    >
+      <div style={{ position: 'relative', width: resolvedSize, height: resolvedSize }}>
+        <svg
+          width={resolvedSize}
+          height={resolvedSize}
+          viewBox={`0 0 ${resolvedSize} ${resolvedSize}`}
+          style={{ overflow: 'visible', display: 'block' }}
+        >
+          {usesDynamicGlass && (
+            <defs>
+              <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={gradStart} />
+                <stop offset="100%" stopColor={c} />
+              </linearGradient>
+            </defs>
+          )}
+
+          {/* Track */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="none"
+            stroke={
+              usesDynamicGlass
+                ? `color-mix(in srgb, var(--lg-fg) ${isDark ? 13 : 8}%, transparent)`
+                : `color-mix(in srgb, var(--lg-fg) ${isDark ? 16 : 11}%, transparent)`
+            }
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={isDashboard ? `${trackLen} ${circ}` : undefined}
+            transform={`rotate(${startDeg} ${cx} ${cy})`}
+          />
+
+          {/* Active Arc */}
+          {showActive && (
+            <g>
+              {usesDynamicGlass && glow && haloAlpha > 0 && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill="none"
+                  stroke={c}
+                  strokeWidth={stroke + 5}
+                  strokeLinecap="round"
+                  strokeDasharray={`${activeLen} ${circ}`}
+                  transform={`rotate(${startDeg} ${cx} ${cy})`}
+                  opacity={(haloAlpha / 100) * 0.34}
+                  style={{ transition: dashTransition }}
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={r}
+                fill="none"
+                stroke={usesDynamicGlass ? `url(#${gradId})` : c}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={`${activeLen} ${circ}`}
+                transform={`rotate(${startDeg} ${cx} ${cy})`}
+                style={{ transition: dashTransition }}
+              />
+            </g>
+          )}
+        </svg>
+
+        {(showsPercent || label) && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingTop: isDashboard ? Math.round(resolvedSize * 0.08) : 0,
+              pointerEvents: 'none',
+            }}
+          >
+            {showsPercent && (
+              <span
+                className="lg-tabular"
+                style={{
+                  fontSize: Math.max(12, Math.round(resolvedSize * 0.2)),
+                  fontWeight: 680,
+                  lineHeight: 1.1,
+                  color: status === 'normal' ? 'var(--lg-fg)' : c,
+                }}
+              >
+                {pct}%
+              </span>
+            )}
+            {label && (
+              <span
+                className="lg-text-caption lg-muted"
+                style={{
+                  marginTop: 2,
+                  maxWidth: resolvedSize - stroke * 2 - 10,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {label}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -63,39 +310,113 @@ export function LGProgressRing({
   lineWidth = 4,
   tint,
   label,
+  glow = true,
+  className = '',
+  style,
 }: {
   progress: number | null;
   size?: number;
   lineWidth?: number;
   tint?: string;
   label?: string;
+  glow?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors } = useLGTheme();
-  const c = tint ?? colors.accent;
-  const r = (size - lineWidth) / 2;
+  const uid = useId().replace(/:/g, '');
+  const { colors, isDark, usesDynamicGlass, config } = useLGTheme();
+  const overrides = useLGOverrides();
+  const c = tint ?? overrides.tint ?? colors.accent;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = Math.max(1.5, (size - lineWidth) / 2);
   const circ = 2 * Math.PI * r;
-  const frac = progress === null ? 0.28 : Math.min(1, Math.max(0, progress));
+  const frac =
+    progress === null
+      ? 0.28
+      : Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  const gradId = `lg-ring-grad-${uid}`;
+  const gradStart = c === colors.accent ? colors.accentSecondary : auroraGradientStart(c, colors.accentSecondary);
+  const haloAlpha = Math.min(100, Math.max(0, Math.round(36 * config.shadowIntensity)));
+  const instant = config.motion === 'instant';
+  const dashTransition = instant ? 'none' : 'stroke-dashoffset 280ms var(--lg-motion-ease)';
+  const showActive = frac > 0.001;
+
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }} aria-label={label}>
+    <div
+      className={`lg-progress-ring ${className}`.trim()}
+      data-glass={usesDynamicGlass ? 'true' : 'false'}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, ...style }}
+      aria-label={label}
+    >
       <svg
         width={size}
         height={size}
-        style={progress === null ? { animation: 'lg-spin 1s linear infinite' } : undefined}
+        viewBox={`0 0 ${size} ${size}`}
+        style={{
+          overflow: 'visible',
+          flexShrink: 0,
+          animation: progress === null && !instant ? 'lg-spin 1s linear infinite' : undefined,
+          willChange: progress === null && !instant ? 'transform' : undefined,
+        }}
       >
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="color-mix(in srgb, var(--lg-fg) 12%, transparent)" strokeWidth={lineWidth} />
+        {usesDynamicGlass && (
+          <defs>
+            <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={gradStart} />
+              <stop offset="100%" stopColor={c} />
+            </linearGradient>
+          </defs>
+        )}
+
+        {/* Track */}
         <circle
-          cx={size / 2}
-          cy={size / 2}
+          cx={cx}
+          cy={cy}
           r={r}
           fill="none"
-          stroke={c}
+          stroke={
+            usesDynamicGlass
+              ? `color-mix(in srgb, var(--lg-fg) ${isDark ? 13 : 8}%, transparent)`
+              : `color-mix(in srgb, var(--lg-fg) ${isDark ? 16 : 11}%, transparent)`
+          }
           strokeWidth={lineWidth}
-          strokeLinecap="round"
-          strokeDasharray={circ}
-          strokeDashoffset={circ * (1 - frac)}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          style={{ transition: 'stroke-dashoffset 280ms var(--lg-motion-ease)' }}
         />
+
+        {/* Active Arc */}
+        {showActive && (
+          <g>
+            {usesDynamicGlass && glow && haloAlpha > 0 && (
+              <circle
+                cx={cx}
+                cy={cy}
+                r={r}
+                fill="none"
+                stroke={c}
+                strokeWidth={lineWidth + 5}
+                strokeLinecap="round"
+                strokeDasharray={circ}
+                strokeDashoffset={circ * (1 - frac)}
+                transform={`rotate(-90 ${cx} ${cy})`}
+                opacity={(haloAlpha / 100) * 0.34}
+                style={{ transition: dashTransition }}
+              />
+            )}
+            <circle
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={usesDynamicGlass ? `url(#${gradId})` : c}
+              strokeWidth={lineWidth}
+              strokeLinecap="round"
+              strokeDasharray={circ}
+              strokeDashoffset={circ * (1 - frac)}
+              transform={`rotate(-90 ${cx} ${cy})`}
+              style={{ transition: dashTransition }}
+            />
+          </g>
+        )}
       </svg>
       {progress !== null && label && <span className="lg-text-caption lg-tabular">{label}</span>}
     </div>

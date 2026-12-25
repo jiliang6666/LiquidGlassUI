@@ -11,11 +11,14 @@ private struct LGPanelGlassModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
 
     @ViewBuilder
     func body(content: Content) -> some View {
         let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
-        let shape = RoundedRectangle(cornerRadius: config.scaledRadius(radius), style: .continuous)
+        let effectiveRadius = config.customCardRadius.map { max(0, $0) }
+            ?? overrides.resolvedCornerRadius(base: radius, config: config)
+        let shape = RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous)
 
         if usesGlass {
             let isDark = scheme == .dark

@@ -71,7 +71,14 @@ public struct LGPillButton: View {
         )
         let insets = overrides.resolvedContentInsets(fallback: defaultInsets)
 
-        return LGFocusButton(cornerRadius: effectiveCornerRadius ?? 999, liftsOnHover: false, scalesCornerRadius: false, action: action) { hovered in
+        return LGFocusButton(
+            cornerRadius: effectiveCornerRadius ?? 999,
+            liftsOnHover: false,
+            tint: tint,
+            scalesCornerRadius: false,
+            showsHoverFill: false,
+            action: action
+        ) { hovered in
             let fill: Color = usesNeutralFill
                 ? (isDark
                     ? Color.white.opacity(hovered ? 0.16 : 0.10)
@@ -143,6 +150,7 @@ public struct LGIconButton: View {
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
@@ -171,6 +179,7 @@ public struct LGIconButton: View {
         let resolvedTint = explicitOrOverrideTint ?? (isActive ? theme.accent : Color.secondary)
         let effectiveCornerRadius = (cornerRadius ?? overrides.cornerRadius).map { max(0, $0) }
         let iconFontSize = min(size * 0.72, config.scaledFont(max(11, size * 0.44)))
+        let animatesHover = !reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0
 
         return LGFocusButton(
             cornerRadius: effectiveCornerRadius ?? (size / 2),
@@ -178,11 +187,12 @@ public struct LGIconButton: View {
             interaction: .row,
             selected: isActive,
             liftsOnHover: false,
+            tint: explicitOrOverrideTint,
             scalesCornerRadius: false,
             action: action
         ) { hovered in
             let activeFill = explicitOrOverrideTint?.opacity(isDark ? 0.24 : 0.16) ?? theme.selectionFill
-            let hoverFill = isDark ? Color.white.opacity(0.13) : Color.white.opacity(0.60)
+            let hoverFill = theme.selectionFill.opacity(isDark ? 0.65 : 0.55)
             let base = Image(systemName: systemImage)
                 .font(.system(size: iconFontSize, weight: .medium))
                 .foregroundStyle(hovered && explicitOrOverrideTint == nil ? .primary : resolvedTint)
@@ -203,6 +213,7 @@ public struct LGIconButton: View {
                         }
                     }
                 }
+                .animation(animatesHover ? LG.Motion.hover : nil, value: hovered)
             if let r = effectiveCornerRadius {
                 base.contentShape(RoundedRectangle(cornerRadius: r, style: .continuous))
             } else {

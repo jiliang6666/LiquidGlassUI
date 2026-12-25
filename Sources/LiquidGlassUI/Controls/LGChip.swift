@@ -128,31 +128,35 @@ public struct LGFilterChip: View {
             interaction: .tab,
             selected: selected,
             liftsOnHover: false,
+            tint: tint,
             scalesCornerRadius: false,
+            showsHoverFill: false,
             action: {
                 #if os(iOS)
                 guard !LGSwipeInteractionGuard.isTapSuppressed else { return }
                 #endif
                 action()
             }
-        ) { _ in
+        ) { hovered in
             let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
             let fill: AnyShapeStyle = selected
-                ? AnyShapeStyle(resolvedTint.opacity(theme.isDark ? 0.24 : 0.14))
+                ? AnyShapeStyle(resolvedTint.opacity(theme.isDark ? (hovered ? 0.30 : 0.24) : (hovered ? 0.19 : 0.14)))
                 : (usesGlass
                     ? AnyShapeStyle(
                         LinearGradient(
                             colors: theme.isDark
-                                ? [Color.white.opacity(0.10), Color.white.opacity(0.05)]
-                                : [Color.white.opacity(0.48), theme.windowBase.opacity(0.24)],
+                                ? [Color.white.opacity(hovered ? 0.16 : 0.10), Color.white.opacity(hovered ? 0.09 : 0.05)]
+                                : [Color.white.opacity(hovered ? 0.66 : 0.48), theme.windowBase.opacity(hovered ? 0.36 : 0.24)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    : AnyShapeStyle(theme.windowBase.opacity(theme.isDark ? 0.48 : 0.58)))
+                    : AnyShapeStyle(hovered ? theme.selectionFill.opacity(0.58) : theme.windowBase.opacity(theme.isDark ? 0.48 : 0.58)))
             let stroke: Color = selected
-                ? resolvedTint.opacity(usesGlass ? 0.34 : 0.36)
-                : (usesGlass ? Color.white.opacity(theme.isDark ? 0.20 : 0.65) : theme.border.opacity(0.75))
+                ? resolvedTint.opacity(usesGlass ? (hovered ? 0.46 : 0.34) : (hovered ? 0.50 : 0.36))
+                : (usesGlass
+                    ? Color.white.opacity(theme.isDark ? (hovered ? 0.30 : 0.20) : (hovered ? 0.82 : 0.65))
+                    : (hovered ? theme.selectionStroke : theme.border.opacity(0.75)))
             let base = HStack(spacing: 5) {
                 if let systemImage {
                     Image(systemName: systemImage)
@@ -166,7 +170,7 @@ public struct LGFilterChip: View {
                 }
             }
             .font(.system(size: config.scaledFont(11.5), weight: selected ? .semibold : .medium, design: config.fontDesign))
-            .foregroundStyle(selected ? resolvedTint : .secondary)
+            .foregroundStyle(selected ? resolvedTint : (hovered ? Color.primary : .secondary))
             .padding(insets)
             .frame(height: effectiveHeight)
             .background {

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import {
   LGAutocomplete,
   LGButton,
-  LGCard,
   LGCascader,
   LGCheckbox,
   LGCheckboxGroup,
@@ -24,7 +23,6 @@ import {
   LGRangeSlider,
   LGRatingBar,
   LGSearchField,
-  LGSectionHeader,
   LGSecureField,
   LGSegmentedControl,
   LGSelectField,
@@ -41,6 +39,7 @@ import {
   type LGTreeNode,
   type LGUploadFileItem,
 } from '../lib/index.ts';
+import { DemoCard } from './OverviewAndMotion.tsx';
 
 const TREE_NODES: LGTreeNode[] = [
   {
@@ -114,49 +113,146 @@ export function FormsSection() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <LGCard padding={18}>
-        <LGSectionHeader title="基础交互控件" icon="sliders" />
-        <div className="lg-row-wrap" style={{ gap: 12, marginBottom: 14 }}>
-          <LGSearchField value={search} onChange={setSearch} placeholder="搜索组件、色盘或令牌…" style={{ width: 240 }} />
-          <LGSelectField
-            value={selectVal}
-            onChange={setSelectVal}
-            options={[
-              { value: 'aurora', label: 'Aurora 玻璃', icon: 'sparkles' },
-              { value: 'classic', label: 'Classic 回退', icon: 'window' },
-              { value: 'minimal', label: 'Minimal 极简', icon: 'layers' },
-            ]}
-          />
-          <LGButton kind="prominent">主要按钮</LGButton>
-          <LGButton>常规按钮</LGButton>
-          <LGPillButton tone="accent" leadingIcon="sparkles">胶囊按钮</LGPillButton>
+      {/* 1. Buttons & Chips */}
+      <DemoCard
+        id="demo-buttons"
+        title="按钮、胶囊与状态标签"
+        tags={['<LGButton />', '<LGPillButton />', '<LGStatusChip />', '<LGFilterChip />']}
+        description="提供强调/常规按钮、高透胶囊按钮，以及语义化状态标签与筛选胶囊，自动保障 WCAG 对比度。"
+        icon="sparkles"
+        code={`<LGButton kind="prominent">主要按钮</LGButton>
+<LGButton>常规按钮</LGButton>
+<LGPillButton tone="accent" leadingIcon="sparkles">胶囊按钮</LGPillButton>
+<LGStatusChip label="运行正常" tone="success" />
+<LGFilterChip label="全部" selected onClick={() => {}} />`}
+      >
+        <div className="lg-col" style={{ gap: 14 }}>
+          <div className="lg-row-wrap" style={{ gap: 10 }}>
+            <LGButton kind="prominent" leadingIcon="sparkles">主要按钮</LGButton>
+            <LGButton>常规按钮</LGButton>
+            <LGButton size="small">紧凑按钮</LGButton>
+            <LGPillButton tone="accent" leadingIcon="sparkles">胶囊按钮</LGPillButton>
+            <LGButton disabled>禁用状态</LGButton>
+          </div>
+          <div className="lg-row-wrap" style={{ gap: 10 }}>
+            <LGStatusChip label="运行正常" tone="success" />
+            <LGStatusChip label="同步中" tone="info" />
+            <LGStatusChip label="待确认" tone="warning" />
+            <LGStatusChip label="连接异常" tone="danger" />
+            <span style={{ width: 8 }} />
+            {['all', 'glass', 'charts'].map((k) => (
+              <LGFilterChip
+                key={k}
+                label={k === 'all' ? '全部' : k === 'glass' ? '玻璃' : '图表'}
+                selected={filterChip === k}
+                onClick={() => setFilterChip(k)}
+              />
+            ))}
+          </div>
         </div>
+      </DemoCard>
 
-        <div className="lg-row-wrap" style={{ gap: 16, marginBottom: 14 }}>
-          <LGSwitch checked={sw} onChange={setSw} label="开关" />
-          <LGCheckbox checked={cb} onChange={setCb} label="复选框" />
+      {/* 2. Switches, Checkboxes, Radio, Segmented, ToggleGroup */}
+      <DemoCard
+        id="demo-toggles"
+        title="开关、选择与分段控制"
+        tags={['<LGSwitch />', '<LGCheckbox />', '<LGRadioGroup />', '<LGSegmentedControl />', '<LGToggleGroup />']}
+        description="二态与多态切换原语，悬停、选中与键盘焦点三态分离，支持方向键快速切换。"
+        icon="sliders"
+        code={`<LGSwitch checked={sw} onChange={setSw} label="开启玻璃效果" />
+<LGRadioGroup value={radio} onChange={setRadio} options={[...]} />
+<LGSegmentedControl value={seg} onChange={setSeg} options={[{ value: 'day', label: '日' }, ...]} />`}
+      >
+        <div className="lg-col" style={{ gap: 16 }}>
+          <div className="lg-row-wrap" style={{ gap: 20 }}>
+            <LGSwitch checked={sw} onChange={setSw} label="液态开关" />
+            <LGCheckbox checked={cb} onChange={setCb} label="同意协议" />
+            <LGSegmentedControl
+              value={seg}
+              onChange={setSeg}
+              options={[
+                { value: 'day', label: '日' },
+                { value: 'week', label: '周' },
+                { value: 'month', label: '月' },
+              ]}
+            />
+            <LGToggleGroup
+              values={toggles}
+              onChange={setToggles}
+              options={[
+                { value: 'bold', label: '加粗' },
+                { value: 'italic', label: '斜体' },
+                { value: 'grid', label: '网格' },
+              ]}
+            />
+          </div>
+          <div className="lg-row-wrap" style={{ gap: 28 }}>
+            <LGRadioGroup
+              value={radio}
+              onChange={setRadio}
+              options={[
+                { value: 'opt1', label: '浅色玻璃' },
+                { value: 'opt2', label: '深色黑曜' },
+              ]}
+            />
+            <LGCheckboxGroup
+              value={checks}
+              onChange={setChecks}
+              options={[
+                { value: 'a', label: '键盘焦点环' },
+                { value: 'b', label: '抗色带噪点' },
+              ]}
+            />
+          </div>
+        </div>
+      </DemoCard>
+
+      {/* 3. Stepper, InputNumber & Rating */}
+      <DemoCard
+        id="demo-stepper-rating"
+        title="步进、数值与评分"
+        tags={['<LGStepper />', '<LGInputNumber />', '<LGRatingBar />']}
+        description="等宽数字微调器、带边界夹取的数值输入框，以及支持半星拖拽与分值显示的评分条。"
+        icon="star"
+        code={`<LGStepper value={stepper} onChange={setStepper} min={4} max={36} unit=" px" />
+<LGInputNumber value={num} onChange={setNum} min={0} max={200} />
+<LGRatingBar value={rating} onChange={setRating} allowsHalf showsScore />`}
+      >
+        <div className="lg-row-wrap" style={{ gap: 18, alignItems: 'center' }}>
           <LGStepper value={stepper} onChange={setStepper} min={4} max={36} unit=" px" />
           <LGInputNumber value={num} onChange={setNum} min={0} max={200} />
           <LGRatingBar value={rating} onChange={setRating} allowsHalf showsScore />
         </div>
+      </DemoCard>
 
-        <div className="lg-row-wrap" style={{ gap: 10, marginBottom: 12 }}>
-          <LGStatusChip label="运行正常" tone="success" />
-          <LGStatusChip label="同步中" tone="info" />
-          <LGStatusChip label="待确认" tone="warning" />
-          <LGStatusChip label="连接异常" tone="danger" />
-          <span style={{ width: 8 }} />
-          {['all', 'glass', 'charts'].map((k) => (
-            <LGFilterChip key={k} label={k === 'all' ? '全部' : k === 'glass' ? '玻璃' : '图表'} selected={filterChip === k} onClick={() => setFilterChip(k)} />
-          ))}
-        </div>
-
+      {/* 4. Text, Search, Validation, Password, OTP, Tags, Autocomplete, Mention */}
+      <DemoCard
+        id="demo-inputs"
+        title="文本、搜索与校验输入"
+        tags={['<LGInput />', '<LGSearchField />', '<LGSecureField />', '<LGInputOTP />', '<LGInputTag />']}
+        description="覆盖常规校验、即时搜索、密码显隐、多行字数统计、6 位验证码、标签输入、自动补全与 @ 提及。"
+        icon="search"
+        code={`<LGSearchField value={search} onChange={setSearch} placeholder="搜索组件或色盘…" />
+<LGInput value={search} onChange={setSearch} clearable error={search.length > 16 ? '最多 16 字符' : undefined} />
+<LGInputOTP value={otp} onChange={setOtp} length={6} />
+<LGInputTag tags={tags} onChange={setTags} />`}
+      >
         <LGForm>
+          <LGFormItem label="搜索框">
+            <LGSearchField value={search} onChange={setSearch} placeholder="搜索组件、色盘或令牌…" style={{ maxWidth: 320 }} />
+          </LGFormItem>
+          <LGFormItem label="常规输入校验">
+            <LGInput
+              value={search}
+              onChange={setSearch}
+              clearable
+              placeholder="输入超过 16 字符触发错误态…"
+              error={search.length > 16 ? '最多支持 16 个字符' : undefined}
+              style={{ maxWidth: 320 }}
+            />
+          </LGFormItem>
           <LGFormItem label="密码框" required>
             <LGSecureField value={password} onChange={setPassword} style={{ maxWidth: 320 }} />
-          </LGFormItem>
-          <LGFormItem label="多行备注">
-            <LGTextEditor value={note} onChange={setNote} maxLength={120} placeholder="输入多行备注，支持字数统计与统一焦点环" />
           </LGFormItem>
           <LGFormItem label="验证码 OTP">
             <LGInputOTP value={otp} onChange={setOtp} length={6} />
@@ -165,44 +261,45 @@ export function FormsSection() {
             <LGInputTag tags={tags} onChange={setTags} />
           </LGFormItem>
           <LGFormItem label="自动补全">
-            <LGAutocomplete value={auto} onChange={setAuto} suggestions={['LiquidGlassUI', 'LGGlassSlider', 'LGDataGrid', 'LGDonutChart', 'LGDock']} />
+            <LGAutocomplete
+              value={auto}
+              onChange={setAuto}
+              suggestions={['LiquidGlassUI', 'LGGlassSlider', 'LGDataGrid', 'LGDonutChart', 'LGDock']}
+            />
           </LGFormItem>
           <LGFormItem label="@ 提及输入">
             <LGMentionInput value={mention} onChange={setMention} candidates={['林工', '陈设', '周测', '王架']} />
           </LGFormItem>
-        </LGForm>
-      </LGCard>
-
-      <LGCard padding={18}>
-        <LGSectionHeader title="滑块、颜色、单选、多选与分段控制" icon="paintpalette" />
-        <LGForm>
-          <LGFormItem label="玻璃滑块">
-            <LGGlassSlider value={slider} onChange={setSlider} min={0} max={100} startIcon="sun" endIcon="sparkles" formatValue={(v) => `${v}%`} />
-          </LGFormItem>
-          <LGFormItem label="双端区间滑块">
-            <LGRangeSlider lower={range[0]} upper={range[1]} onChange={setRange} min={0} max={100} minSpan={10} formatValue={(v) => `${v}%`} />
-          </LGFormItem>
-          <LGFormItem label="颜色选择器">
-            <LGColorPicker value={color} onChange={setColor} />
-          </LGFormItem>
-          <LGFormItem label="单选 / 多选组">
-            <div className="lg-row-wrap" style={{ gap: 24 }}>
-              <LGRadioGroup value={radio} onChange={setRadio} options={[{ value: 'opt1', label: '浅色玻璃' }, { value: 'opt2', label: '深色黑曜' }]} />
-              <LGCheckboxGroup value={checks} onChange={setChecks} options={[{ value: 'a', label: '焦点环' }, { value: 'b', label: '抗 banding 噪点' }]} />
-            </div>
-          </LGFormItem>
-          <LGFormItem label="分段 / 切换组">
-            <div className="lg-row-wrap" style={{ gap: 14 }}>
-              <LGSegmentedControl value={seg} onChange={setSeg} options={[{ value: 'day', label: '日' }, { value: 'week', label: '周' }, { value: 'month', label: '月' }]} />
-              <LGToggleGroup values={toggles} onChange={setToggles} options={[{ value: 'bold', label: '加粗' }, { value: 'italic', label: '斜体' }, { value: 'grid', label: '网格' }]} />
-            </div>
+          <LGFormItem label="多行备注">
+            <LGTextEditor value={note} onChange={setNote} maxLength={120} placeholder="输入多行备注，支持字数统计与统一焦点环" />
           </LGFormItem>
         </LGForm>
-      </LGCard>
+      </DemoCard>
 
-      <LGCard padding={18}>
-        <LGSectionHeader title="多选下拉、树选择、级联、双月日期区间与分段时钟" icon="calendar" />
+      {/* 5. Select, MultiSelect, TreeSelect, Cascader */}
+      <DemoCard
+        id="demo-selects"
+        title="下拉、多选与级联树"
+        tags={['<LGSelectField />', '<LGMultiSelect />', '<LGTreeSelect />', '<LGCascader />']}
+        description="统一光学玻璃浮层的单选下拉、多选标签下拉、层级树选择与多级级联路径选择。"
+        icon="list"
+        code={`<LGSelectField value={selectVal} onChange={setSelectVal} options={[...]} />
+<LGMultiSelect values={multi} onChange={setMulti} options={[...]} />
+<LGTreeSelect nodes={TREE_NODES} selectedID={treeID} onSelect={setTreeID} />
+<LGCascader nodes={CASCADER_NODES} path={cascader} onChange={setCascader} />`}
+      >
         <LGForm>
+          <LGFormItem label="单选下拉">
+            <LGSelectField
+              value={selectVal}
+              onChange={setSelectVal}
+              options={[
+                { value: 'aurora', label: 'Aurora 玻璃', icon: 'sparkles' },
+                { value: 'classic', label: 'Classic 回退', icon: 'window' },
+                { value: 'minimal', label: 'Minimal 极简', icon: 'layers' },
+              ]}
+            />
+          </LGFormItem>
           <LGFormItem label="多选下拉">
             <LGMultiSelect
               values={multi}
@@ -221,6 +318,45 @@ export function FormsSection() {
               <LGCascader nodes={CASCADER_NODES} path={cascader} onChange={setCascader} />
             </div>
           </LGFormItem>
+        </LGForm>
+      </DemoCard>
+
+      {/* 6. Sliders & ColorPicker */}
+      <DemoCard
+        id="demo-sliders-color"
+        title="滑块与调色"
+        tags={['<LGGlassSlider />', '<LGRangeSlider />', '<LGColorPicker />']}
+        description="基于 Pointer Capture 的零抖动玻璃滑块、双端区间滑块（支持最小跨度约束）与主题调色器。"
+        icon="paintpalette"
+        code={`<LGGlassSlider value={slider} onChange={setSlider} min={0} max={100} formatValue={(v) => \`\${v}%\`} />
+<LGRangeSlider lower={range[0]} upper={range[1]} onChange={setRange} min={0} max={100} minSpan={10} />
+<LGColorPicker value={color} onChange={setColor} />`}
+      >
+        <LGForm>
+          <LGFormItem label="玻璃滑块">
+            <LGGlassSlider value={slider} onChange={setSlider} min={0} max={100} startIcon="sun" endIcon="sparkles" formatValue={(v) => `${v}%`} />
+          </LGFormItem>
+          <LGFormItem label="双端区间滑块">
+            <LGRangeSlider lower={range[0]} upper={range[1]} onChange={setRange} min={0} max={100} minSpan={10} formatValue={(v) => `${v}%`} />
+          </LGFormItem>
+          <LGFormItem label="颜色选择器">
+            <LGColorPicker value={color} onChange={setColor} />
+          </LGFormItem>
+        </LGForm>
+      </DemoCard>
+
+      {/* 7. DateRangePicker, TimePicker, Transfer & UploadDropzone */}
+      <DemoCard
+        id="demo-date-upload"
+        title="日期区间、时钟、穿梭框与拖拽上传"
+        tags={['<LGDateRangePicker />', '<LGTimePicker />', '<LGTransfer />', '<LGUploadDropzone />']}
+        description="双月日历区间选择、分段时钟、左右双向穿梭列表与支持拖拽的文件上传区。"
+        icon="calendar"
+        code={`<LGDateRangePicker value={dateRange} onChange={setDateRange} />
+<LGTransfer items={items} targetIDs={transfer} onChange={setTransfer} />
+<LGUploadDropzone files={files} onAddFiles={...} onRemoveFile={...} />`}
+      >
+        <LGForm>
           <LGFormItem label="日期与区间">
             <div className="lg-row-wrap" style={{ gap: 12 }}>
               <LGDatePicker value={date} onChange={setDate} showTime />
@@ -253,11 +389,8 @@ export function FormsSection() {
               onRemoveFile={(id) => setFiles((prev) => prev.filter((f) => f.id !== id))}
             />
           </LGFormItem>
-          <LGFormItem label="常规输入校验">
-            <LGInput value={search} onChange={setSearch} clearable placeholder="输入关键词…" error={search.length > 16 ? '最多支持 16 个字符' : undefined} style={{ maxWidth: 280 }} />
-          </LGFormItem>
         </LGForm>
-      </LGCard>
+      </DemoCard>
     </div>
   );
 }

@@ -9,7 +9,14 @@ import {
   parseHex,
   prominentFallbackForeground,
 } from '../src/lib/core/color.ts';
-import { LG_PALETTE_GROUPS, LG_PALETTES, resolvePaletteColors } from '../src/lib/core/palettes.ts';
+import {
+  LG_CORE_ROLE_KEYS,
+  LG_PALETTE_GROUPS,
+  LG_PALETTES,
+  LG_ROLE_GROUPS,
+  LG_ROLE_METADATA,
+  resolvePaletteColors,
+} from '../src/lib/core/palettes.ts';
 import {
   LG_DEFAULT_CONFIG,
   LGConcentric,
@@ -220,4 +227,22 @@ test('LGTaskProgressMath clamps zero, negative, non-finite, and overflow values'
   assert.equal(LGTaskProgressMath.fraction(-4, 10), 0);
   assert.equal(LGTaskProgressMath.fraction(14, 10), 1);
   assert.equal(LGTaskProgressMath.percentage(3, 4), 75);
+});
+
+test('Simplified core color roles and isolated override contrast resolution remain backward compatible', () => {
+  assert.equal(LG_CORE_ROLE_KEYS.length, 6);
+  const groupedKeys = LG_ROLE_GROUPS.flatMap((g) => g.keys);
+  assert.equal(groupedKeys.length, LG_ROLE_METADATA.length);
+  assert.equal(new Set(groupedKeys).size, LG_ROLE_METADATA.length);
+
+  // Overriding a non-contrast role (cardTint) must NOT mutate untouched palette roles
+  const base = resolvePaletteColors('yunshan', false, 0.5, false, {});
+  const withCardTint = resolvePaletteColors('yunshan', false, 0.5, false, {
+    yunshan: { light: { cardTint: '#E2ECF5' } },
+  });
+  assert.equal(withCardTint.cardTint, '#E2ECF5');
+  assert.equal(withCardTint.accent, base.accent);
+  assert.equal(withCardTint.info, base.info);
+  assert.equal(withCardTint.success, base.success);
+  assert.equal(withCardTint.danger, base.danger);
 });

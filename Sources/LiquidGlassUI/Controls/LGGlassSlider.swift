@@ -29,10 +29,11 @@ public struct LGGlassSlider: View {
     @State private var isHovered = false
     @State private var isDragging = false
     @State private var isEditing = false
+    @State private var dragAxisLocked: Bool? = nil
+    @State private var lastDragEndedAt: ContinuousClock.Instant? = nil
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -116,8 +117,10 @@ public struct LGGlassSlider: View {
     }
 
     private var track: some View {
-        let isDark = scheme == .dark
+        let isDark = theme.isDark
+        let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
         let resolvedTint = tint ?? overrides.tint
+        let accentColor = resolvedTint ?? theme.accent
         let resolvedTrackHeight = trackHeight.flatMap { $0.isFinite ? max(2, $0) : nil } ?? 5
         let resolvedKnobSize = knobSize.flatMap { $0.isFinite ? max(8, $0) : nil } ?? 16
         let minRowHeight = max(22, ceil(resolvedKnobSize * 1.16) + 2)
@@ -130,41 +133,70 @@ public struct LGGlassSlider: View {
             let engaged = (isHovered || isDragging || isEditing) && isEnabled
 
             ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.09))
-                    .frame(height: resolvedTrackHeight)
+                if usesGlass {
+                    // Clean, quiet frosted capsule rail
+                    Capsule()
+                        .fill(isDark ? Color.white.opacity(0.11) : Color.primary.opacity(0.075))
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    Color.white.opacity(isDark ? 0.14 : 0.48),
+                                    lineWidth: config.borderWidth(0.5)
+                                )
+                                .allowsHitTesting(false)
+                        }
+                        .frame(height: resolvedTrackHeight)
 
-                Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [resolvedTint ?? theme.accent, resolvedTint?.opacity(0.78) ?? theme.accentSecondary],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: max(resolvedTrackHeight, fillWidth), height: resolvedTrackHeight)
+                    // Pure jewel-clear aurora gradient fill + whisper-soft top hairline + diffused glow
+                    let fillStyle: AnyShapeStyle = resolvedTint.map { c in
+                        AnyShapeStyle(LinearGradient(colors: [c.opacity(0.80), c], startPoint: .leading, endPoint: .trailing))
+                    } ?? AnyShapeStyle(LinearGradient(colors: [theme.accentSecondary, theme.accent], startPoint: .leading, endPoint: .trailing))
 
-                ZStack {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white, Color.white.opacity(isDark ? 0.86 : 0.92)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    Circle().strokeBorder(
-                        isDragging ? (resolvedTint ?? theme.accent).opacity(0.75) : Color.black.opacity(0.08),
-                        lineWidth: isDragging ? 1.25 : config.borderWidth(0.5)
-                    )
+                    Capsule()
+                        .fill(fillStyle)
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [.white.opacity(isDark ? 0.28 : 0.45), .clear],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.5
+                                )
+                                .allowsHitTesting(false)
+                        }
+                        .frame(width: max(resolvedTrackHeight, fillWidth), height: resolvedTrackHeight)
+                        .shadow(color: accentColor.opacity(0.42 * config.shadowIntensity), radius: 7, y: 2)
+                } else {
+                    // Flat neutral solid matte rail + single-color fill (zero gradient, zero rim, zero glow)
+                    Capsule()
+                        .fill(Color.primary.opacity(isDark ? 0.16 : 0.11))
+                        .frame(height: resolvedTrackHeight)
+
+                    Capsule()
+                        .fill(accentColor)
+                        .frame(width: max(resolvedTrackHeight, fillWidth), height: resolvedTrackHeight)
                 }
-                .frame(width: resolvedKnobSize, height: resolvedKnobSize)
-                .shadow(
-                    color: .black.opacity((engaged ? 0.24 : 0.16) * config.shadowIntensity),
-                    radius: engaged ? 4.5 : 2.5,
-                    y: 1
-                )
-                .scaleEffect(isDragging && !reduceMotion ? 1.16 : (engaged && !reduceMotion ? 1.08 : 1.0))
+
+                Circle()
+                    .fill(Color.white)
+                    .overlay {
+                        if isDragging {
+                            Circle()
+                                .strokeBorder(accentColor.opacity(usesGlass ? 0.45 : 0.70), lineWidth: 1.25)
+                        } else if !usesGlass {
+                            Circle()
+                                .strokeBorder(theme.border.opacity(0.45), lineWidth: config.borderWidth(0.5))
+                        }
+                    }
+                    .frame(width: resolvedKnobSize, height: resolvedKnobSize)
+                    .shadow(
+                        color: Color.black.opacity((engaged ? 0.20 : 0.16) * config.shadowIntensity),
+                        radius: engaged ? 4 : 3,
+                        y: 1.5
+                    )
+                    .scaleEffect(isDragging && !reduceMotion ? 1.14 : (engaged && !reduceMotion ? 1.06 : 1.0))
                 .overlay(alignment: .top) {
                     if showsValueBubble && engaged {
                         Text(formatted(value))
@@ -175,7 +207,7 @@ public struct LGGlassSlider: View {
                             .padding(.vertical, 3)
                             .fixedSize()
                             .background {
-                                if theme.usesDynamicGlass(reduceTransparency: reduceTransparency) {
+                                if usesGlass {
                                     Capsule()
                                         .fill(
                                             LinearGradient(
@@ -210,15 +242,41 @@ public struct LGGlassSlider: View {
             .frame(height: resolvedHeight)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0)
+                SpatialTapGesture()
+                    .onEnded { tap in
+                        guard isEnabled, !isDragging, !isEditing else { return }
+                        if let ended = lastDragEndedAt, ended.duration(to: .now) < .milliseconds(80) {
+                            return
+                        }
+                        let finalValue = Self.snappedValue(
+                            x: tap.location.x,
+                            knobSize: resolvedKnobSize,
+                            usableWidth: usableWidth,
+                            range: range,
+                            step: step
+                        )
+                        onEditingChanged(true)
+                        if abs(finalValue - value) > 0.0001 {
+                            value = finalValue
+                        }
+                        onEditingChanged(false)
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 5)
                     .onChanged { drag in
                         guard isEnabled else { return }
+                        if dragAxisLocked == nil {
+                            let isHorizontal = abs(drag.translation.width) >= abs(drag.translation.height)
+                            dragAxisLocked = isHorizontal
+                            if !isHorizontal { return }
+                        }
+                        guard dragAxisLocked == true else { return }
                         if !isEditing {
                             isEditing = true
                             onEditingChanged(true)
                         }
-                        // A pure tap animates to the target; once the pointer moves, follow it 1:1.
-                        if !isDragging, abs(drag.translation.width) > 2 || abs(drag.translation.height) > 2 {
+                        if !isDragging {
                             isDragging = true
                         }
                         let finalValue = Self.snappedValue(
@@ -233,7 +291,12 @@ public struct LGGlassSlider: View {
                         }
                     }
                     .onEnded { _ in
+                        let wasHorizontal = dragAxisLocked == true
+                        dragAxisLocked = nil
                         isDragging = false
+                        if wasHorizontal {
+                            lastDragEndedAt = .now
+                        }
                         if isEditing {
                             isEditing = false
                             onEditingChanged(false)
@@ -248,6 +311,7 @@ public struct LGGlassSlider: View {
         .frame(height: resolvedHeight)
         .opacity(isEnabled ? 1 : 0.45)
         .onDisappear {
+            dragAxisLocked = nil
             isDragging = false
             if isEditing {
                 isEditing = false

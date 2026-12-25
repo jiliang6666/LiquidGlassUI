@@ -143,9 +143,15 @@ public struct LGSegmentedControl<Value: Hashable & Sendable>: View {
                                 .matchedGeometryEffect(id: "lg.kit.segment.thumb", in: thumbSpace)
                         } else if hoveredValue == option.value && !disabled {
                             RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
-                                .fill(Color.primary.opacity(scheme == .dark ? 0.06 : 0.04))
+                                .fill(theme.selectionFill.opacity(0.45))
                         }
                     }
+                    .animation(
+                        (!reduceMotion && config.motion != .instant && overrides.resolvedAnimationScale() > 0)
+                            ? LG.Motion.hover
+                            : nil,
+                        value: hoveredValue == option.value
+                    )
                     .contentShape(RoundedRectangle(cornerRadius: innerRadius, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -308,6 +314,9 @@ public struct LGToggleButton: View {
             interaction: .tab,
             selected: isOn,
             liftsOnHover: false,
+            tint: tint,
+            scalesCornerRadius: false,
+            showsHoverFill: false,
             action: { isOn.toggle() }
         ) { hovered in
             HStack(spacing: 5) {
@@ -339,7 +348,7 @@ public struct LGToggleButton: View {
                         )
                     )
                 } else {
-                    shape.fill(hovered ? Color.primary.opacity(scheme == .dark ? 0.09 : 0.05) : Color.primary.opacity(scheme == .dark ? 0.05 : 0.03))
+                    shape.fill(hovered ? theme.selectionFill.opacity(0.58) : Color.primary.opacity(scheme == .dark ? 0.05 : 0.03))
                 }
             }
             .overlay {
@@ -580,6 +589,9 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
             interaction: .tab,
             selected: selected,
             liftsOnHover: false,
+            tint: tint,
+            scalesCornerRadius: false,
+            showsHoverFill: false,
             action: { toggle(option.value) }
         ) { hovered in
             optionLabel(option, selected: selected, hovered: hovered, disabled: disabled)
@@ -589,7 +601,7 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
                 .background(
                     selected
                         ? resolvedTint.opacity(scheme == .dark ? 0.26 : 0.16)
-                        : (hovered && !disabled ? Color.primary.opacity(scheme == .dark ? 0.08 : 0.05) : Color.clear),
+                        : (hovered && !disabled ? theme.selectionFill.opacity(0.58) : Color.clear),
                     in: shape
                 )
                 .overlay {
@@ -616,6 +628,9 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
             interaction: .tab,
             selected: selected,
             liftsOnHover: false,
+            tint: tint,
+            scalesCornerRadius: false,
+            showsHoverFill: false,
             action: { toggle(option.value) }
         ) { hovered in
             optionLabel(option, selected: selected, hovered: hovered, disabled: disabled)
@@ -636,7 +651,7 @@ public struct LGToggleGroup<Value: Hashable & Sendable>: View {
                             )
                         )
                     } else {
-                        shape.fill(hovered && !disabled ? theme.selectionFill : theme.windowBase.opacity(scheme == .dark ? 0.45 : 0.65))
+                        shape.fill(hovered && !disabled ? theme.selectionFill.opacity(0.58) : theme.windowBase.opacity(scheme == .dark ? 0.45 : 0.65))
                     }
                 }
                 .overlay {
@@ -938,7 +953,7 @@ public struct LGMultiSelect<Value: Hashable & Sendable>: View {
                                 .background(
                                     isSelected
                                         ? (option.tint ?? resolvedTint).opacity(theme.isDark ? 0.16 : 0.10)
-                                        : (hovered ? theme.selectionFill.opacity(0.65) : Color.clear),
+                                        : (hovered ? theme.selectionFill.opacity(0.58) : Color.clear),
                                     in: RoundedRectangle(cornerRadius: LG.Radius.xs, style: .continuous)
                                 )
                                 .contentShape(Rectangle())

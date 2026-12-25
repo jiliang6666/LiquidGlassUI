@@ -1,5 +1,6 @@
 // Core & Tokens
 export * from './core/color.ts';
+export * from './core/hooks.ts';
 export * from './core/palettes.ts';
 export * from './core/spec.ts';
 export * from './core/math.ts';

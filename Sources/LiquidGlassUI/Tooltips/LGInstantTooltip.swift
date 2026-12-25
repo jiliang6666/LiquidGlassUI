@@ -220,7 +220,10 @@ public final class LGInstantTooltipPresenter {
         localDismissMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         ) { [weak self] event in
-            MainActor.assumeIsolated { self?.forceHide() }
+            MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible else { return }
+                self.forceHide()
+            }
             return event
         }
     }
@@ -376,7 +379,30 @@ public final class LGInstantTooltipPresenter {
 }
 
 private final class LGTooltipAnchorHostView: NSView {
+    var onReady: (@MainActor (NSView) -> Void)?
+    private var didNotifyReady = false
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            didNotifyReady = false
+        } else {
+            notifyReadyIfLaidOut()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        notifyReadyIfLaidOut()
+    }
+
+    private func notifyReadyIfLaidOut() {
+        guard !didNotifyReady, window != nil, bounds.width > 0, bounds.height > 0 else { return }
+        didNotifyReady = true
+        onReady?(self)
+    }
 }
 
 private final class LGTooltipAnchorHolder {
@@ -385,15 +411,23 @@ private final class LGTooltipAnchorHolder {
 
 private struct LGTooltipAnchorBridge: NSViewRepresentable {
     let holder: LGTooltipAnchorHolder
+    let onReady: @MainActor (NSView) -> Void
 
     func makeNSView(context: Context) -> LGTooltipAnchorHostView {
         let view = LGTooltipAnchorHostView()
+        view.onReady = onReady
         holder.view = view
         return view
     }
 
     func updateNSView(_ nsView: LGTooltipAnchorHostView, context: Context) {
+        nsView.onReady = onReady
         holder.view = nsView
+    }
+
+    static func dismantleNSView(_ nsView: LGTooltipAnchorHostView, coordinator: ()) {
+        nsView.onReady = nil
+        LGInstantTooltipPresenter.shared.hide(anchor: nsView)
     }
 }
 
@@ -402,6 +436,7 @@ private struct LGTooltipModifier: ViewModifier {
     var edge: Edge
 
     @State private var holder = LGTooltipAnchorHolder()
+    @State private var isHovered = false
     @Environment(\.lgTooltipsActive) private var tooltipsActive
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -414,22 +449,34 @@ private struct LGTooltipModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        // Always apply the same modifier chain so toggling the text (e.g. sidebar collapse) never
-        // swaps view identity and rebuilds the host row mid-interaction.
+        // Keep the outer modifier chain stable while mounting the AppKit anchor NSViewRepresentable
+        // lazily ONLY while hovered so resting controls incur zero NSView subview overhead.
         content
                 .accessibilityHint(tipText ?? "")
-                .background { LGTooltipAnchorBridge(holder: holder) }
+                .background {
+                    if isHovered, let tipText, tooltipsActive {
+                        LGTooltipAnchorBridge(holder: holder) { anchor in
+                            guard isHovered, tooltipsActive, !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                            show(tipText, anchor: anchor)
+                        }
+                    }
+                }
                 .onHover { hovering in
-                    if hovering, let tipText {
-                        show(tipText)
+                    if hovering {
+                        guard !LGFocusVisibilityModel.shared.pointerScrolling, let tipText, tooltipsActive else { return }
+                        isHovered = true
+                        if let anchor = holder.view, anchor.window != nil {
+                            show(tipText, anchor: anchor)
+                        }
                     } else {
+                        isHovered = false
                         hide()
                     }
                 }
-                .simultaneousGesture(TapGesture().onEnded { hide() })
                 .onChange(of: text) { _, next in
                     guard let anchor = holder.view else { return }
                     if next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        isHovered = false
                         hide()
                         return
                     }
@@ -444,13 +491,19 @@ private struct LGTooltipModifier: ViewModifier {
                     )
                 }
                 .onChange(of: tooltipsActive) { _, active in
-                    if !active { hide() }
+                    if !active {
+                        isHovered = false
+                        hide()
+                    }
                 }
-                .onDisappear { hide() }
+                .onDisappear {
+                    isHovered = false
+                    hide()
+                }
     }
 
-    private func show(_ tipText: String) {
-        guard tooltipsActive, let anchor = holder.view else { return }
+    private func show(_ tipText: String, anchor: NSView) {
+        guard tooltipsActive else { return }
         LGInstantTooltipPresenter.shared.show(
             text: tipText,
             anchor: anchor,

@@ -13,7 +13,8 @@ public final class LGFocusVisibilityModel: ObservableObject {
     public static let shared = LGFocusVisibilityModel()
 
     @Published public private(set) var visible = false
-    @Published public private(set) var pointerScrolling = false
+    public private(set) var pointerScrolling = false
+    private var scrollPhaseActive = false
 
     #if os(macOS)
     private var monitors: [Any] = []
@@ -49,6 +50,7 @@ public final class LGFocusVisibilityModel: ObservableObject {
         let key = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, Self.navigationKeyCodes.contains(event.keyCode) else { return event }
             MainActor.assumeIsolated {
+                self.scrollPhaseActive = false
                 self.cancelScrollEnd()
                 if self.pointerScrolling { self.pointerScrolling = false }
                 if !self.visible { self.visible = true }
@@ -63,8 +65,9 @@ public final class LGFocusVisibilityModel: ObservableObject {
                 if self.visible { self.visible = false }
                 if event.type == .scrollWheel {
                     if !self.pointerScrolling { self.pointerScrolling = true }
-                    self.scheduleScrollEnd()
+                    if !self.scrollPhaseActive { self.scheduleScrollEnd() }
                 } else {
+                    self.scrollPhaseActive = false
                     self.cancelScrollEnd()
                     if self.pointerScrolling { self.pointerScrolling = false }
                 }
@@ -73,6 +76,17 @@ public final class LGFocusVisibilityModel: ObservableObject {
         }
         monitors = [key, mouse].compactMap { $0 }
         #endif
+    }
+
+    /// Updates pointer-scrolling state without triggering `ObservableObject` view-graph invalidation.
+    public func setPointerScrolling(_ active: Bool) {
+        scrollPhaseActive = active
+        #if os(macOS)
+        cancelScrollEnd()
+        #endif
+        if pointerScrolling != active {
+            pointerScrolling = active
+        }
     }
 
     /// Removes installed event monitors and resets transient state (useful for tests or teardown).
@@ -85,6 +99,7 @@ public final class LGFocusVisibilityModel: ObservableObject {
         cancelScrollEnd()
         started = false
         #endif
+        scrollPhaseActive = false
         visible = false
         pointerScrolling = false
     }
@@ -96,13 +111,18 @@ public final class LGFocusVisibilityModel: ObservableObject {
         scrollEndTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 do {
-                    try await Task.sleep(for: .milliseconds(120))
+                    try await Task.sleep(for: .milliseconds(160))
                 } catch {
                     return
                 }
                 guard !Task.isCancelled else { return }
                 guard let self, let lastScrollEvent = self.lastScrollEvent else { return }
-                guard lastScrollEvent.duration(to: .now) >= .milliseconds(120) else { continue }
+                if self.scrollPhaseActive {
+                    self.lastScrollEvent = nil
+                    self.scrollEndTask = nil
+                    return
+                }
+                guard lastScrollEvent.duration(to: .now) >= .milliseconds(160) else { continue }
                 self.lastScrollEvent = nil
                 self.scrollEndTask = nil
                 if self.pointerScrolling { self.pointerScrolling = false }
@@ -145,7 +165,6 @@ private struct LGFocusVisibilityScope: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.lgFocusVisible, model.visible)
-            .environment(\.lgPointerScrolling, model.pointerScrolling)
             .onAppear { model.start() }
     }
 }

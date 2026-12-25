@@ -155,8 +155,10 @@ public final class LGPigmentCanvasView: NSView {
     private var lastGlowOpacity: Double?
     private var wantsMotion = false
     private var motionRunning = false
+    private var layersFrozen = false
     private var scrolling = false
     private var scrollGeneration = UUID()
+    private var lastScrollTimestamp: CFTimeInterval = 0
     private var scrollResume: DispatchWorkItem?
     private nonisolated(unsafe) var scrollMonitor: Any?
     private var laidOutSize = CGSize.zero
@@ -274,26 +276,54 @@ public final class LGPigmentCanvasView: NSView {
                       let target = localEvent.window,
                       target === owner || owner.attachedSheet === target
                 else { return }
-                self.pauseForScroll()
+                self.noteScrollActivity()
             }
             return event
         }
     }
 
-    @discardableResult
-    public func pauseForScroll() -> UUID {
-        scrollResume?.cancel()
-        let generation = UUID()
-        scrollGeneration = generation
-        scrolling = true
-        updateMotion()
+    private func noteScrollActivity() {
+        lastScrollTimestamp = CACurrentMediaTime()
+        if !scrolling {
+            scrolling = true
+            updateMotion()
+        }
+        scheduleScrollResumeCheck()
+    }
+
+    private func scheduleScrollResumeCheck() {
+        guard scrollResume == nil else { return }
+        let elapsed = CACurrentMediaTime() - lastScrollTimestamp
+        let delay = max(0.05, 0.35 - elapsed)
+        let generation = scrollGeneration
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                self?.resumeAfterScroll(generation)
+                guard let self else { return }
+                self.scrollResume = nil
+                guard self.scrolling, generation == self.scrollGeneration else { return }
+                if CACurrentMediaTime() - self.lastScrollTimestamp >= 0.34 {
+                    self.resumeAfterScroll(generation)
+                } else {
+                    self.scheduleScrollResumeCheck()
+                }
             }
         }
         scrollResume = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    @discardableResult
+    public func pauseForScroll() -> UUID {
+        let generation = UUID()
+        scrollGeneration = generation
+        lastScrollTimestamp = CACurrentMediaTime()
+        if !scrolling {
+            scrolling = true
+            updateMotion()
+        }
+        scrollResume?.cancel()
+        scrollResume = nil
+        scheduleScrollResumeCheck()
         return generation
     }
 
@@ -301,6 +331,7 @@ public final class LGPigmentCanvasView: NSView {
         guard generation == scrollGeneration, window != nil else { return }
         scrollResume?.cancel()
         scrollResume = nil
+        guard scrolling else { return }
         scrolling = false
         updateMotion()
     }
@@ -311,6 +342,7 @@ public final class LGPigmentCanvasView: NSView {
         scrollResume?.cancel()
         scrollResume = nil
         scrollGeneration = UUID()
+        lastScrollTimestamp = 0
         scrolling = false
     }
 
@@ -320,25 +352,69 @@ public final class LGPigmentCanvasView: NSView {
         updateMotion(force: true)
     }
 
+    private func freezeLayersIfNeeded() {
+        guard motionRunning, !layersFrozen else { return }
+        layersFrozen = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for wash in washes {
+            let pausedTime = wash.convertTime(CACurrentMediaTime(), from: nil)
+            wash.speed = 0
+            wash.timeOffset = pausedTime
+        }
+        CATransaction.commit()
+    }
+
+    private func unfreezeLayersIfNeeded() {
+        guard layersFrozen else { return }
+        layersFrozen = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for wash in washes {
+            let pausedTime = wash.timeOffset
+            wash.speed = 1
+            wash.timeOffset = 0
+            wash.beginTime = 0
+            let timeSincePause = wash.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            wash.beginTime = timeSincePause
+        }
+        CATransaction.commit()
+    }
+
     private func updateMotion(force: Bool = false) {
-        let shouldRun = wantsMotion && !scrolling && window != nil && bounds.width > 0 && bounds.height > 0
-        guard force || shouldRun != motionRunning else { return }
-        motionRunning = shouldRun
-        for index in washes.indices {
-            washes[index].removeAnimation(forKey: "lg.pigment.drift")
-            guard shouldRun else { continue }
-            let animation = CABasicAnimation(keyPath: "transform")
-            animation.fromValue = CATransform3DIdentity
-            let shifted = CATransform3DMakeTranslation(bounds.width * drifts[index].x, bounds.height * drifts[index].y, 0)
-            animation.toValue = CATransform3DScale(shifted, 1.035, 1.035, 1)
-            animation.duration = Self.driftDuration
-            animation.autoreverses = true
-            animation.repeatCount = .infinity
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            animation.isRemovedOnCompletion = false
-            // Ambient background drift does not need full 120Hz budget.
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-            washes[index].add(animation, forKey: "lg.pigment.drift")
+        let shouldInstall = wantsMotion && window != nil && bounds.width > 0 && bounds.height > 0
+        if force || shouldInstall != motionRunning {
+            motionRunning = shouldInstall
+            layersFrozen = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for index in washes.indices {
+                let wash = washes[index]
+                wash.speed = 1
+                wash.timeOffset = 0
+                wash.beginTime = 0
+                wash.removeAnimation(forKey: "lg.pigment.drift")
+                guard shouldInstall else { continue }
+                let animation = CABasicAnimation(keyPath: "transform")
+                animation.fromValue = CATransform3DIdentity
+                let shifted = CATransform3DMakeTranslation(bounds.width * drifts[index].x, bounds.height * drifts[index].y, 0)
+                animation.toValue = CATransform3DScale(shifted, 1.035, 1.035, 1)
+                animation.duration = Self.driftDuration
+                animation.autoreverses = true
+                animation.repeatCount = .infinity
+                animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                animation.isRemovedOnCompletion = false
+                // Ambient background drift does not need full 120Hz budget.
+                animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+                wash.add(animation, forKey: "lg.pigment.drift")
+            }
+            CATransaction.commit()
+        }
+        guard motionRunning else { return }
+        if scrolling {
+            freezeLayersIfNeeded()
+        } else {
+            unfreezeLayersIfNeeded()
         }
     }
 

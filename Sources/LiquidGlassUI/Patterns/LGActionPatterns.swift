@@ -41,6 +41,7 @@ public struct LGActionButton: View {
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
@@ -101,10 +102,14 @@ public struct LGActionButton: View {
         )
     }
 
+    private var effectiveControlSize: LGControlSize {
+        controlSize == .regular ? overrides.resolvedControlSize(fallback: .regular) : controlSize
+    }
+
     private var activeTint: Color {
         switch state {
         case .idle, .pending:
-            tint ?? theme.accent
+            overrides.resolvedTint(explicit: tint, fallback: theme.accent)
         case .success:
             theme.success
         case .failure:
@@ -126,11 +131,12 @@ public struct LGActionButton: View {
     }
 
     private var height: CGFloat {
-        glassVariant != nil ? controlSize.glassButtonHeight : controlSize.buttonHeight
+        let base = glassVariant != nil ? effectiveControlSize.glassButtonHeight : effectiveControlSize.buttonHeight
+        return overrides.resolvedControlHeight(fallback: base)
     }
 
     private var horizontalPadding: CGFloat {
-        switch controlSize {
+        switch effectiveControlSize {
         case .small: config.scaledSpace(12)
         case .regular: config.scaledSpace(16)
         case .large: config.scaledSpace(20)
@@ -153,18 +159,22 @@ public struct LGActionButton: View {
 
     public var body: some View {
         let canTrigger = isEnabled && !state.isPending
+        let resolvedRadius = overrides.resolvedCornerRadius(base: height / 2, config: config)
 
         LGFocusButton(
-            cornerRadius: height / 2,
+            cornerRadius: resolvedRadius,
             isEnabled: canTrigger,
             accessibilityText: currentTitle,
             liftsOnHover: false,
+            tint: activeTint,
+            scalesCornerRadius: false,
+            showsHoverFill: false,
             action: trigger
         ) { _ in
             HStack(spacing: LG.Space.xs) {
                 leadingIndicator
                 Text(currentTitle)
-                    .font(.system(size: config.scaledFont(controlSize.fontSize), weight: .semibold, design: config.fontDesign))
+                    .font(.system(size: config.scaledFont(effectiveControlSize.fontSize), weight: .semibold, design: config.fontDesign))
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
@@ -172,7 +182,7 @@ public struct LGActionButton: View {
             .padding(.horizontal, horizontalPadding)
             .frame(height: height)
             .lgGlass(resolvedVariant, cornerRadius: height / 2, interactive: canTrigger)
-            .contentShape(RoundedRectangle(cornerRadius: config.scaledRadius(height / 2), style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: resolvedRadius, style: .continuous))
         }
         .accessibilityValue(accessibilityStateText)
         .lgAnimation(LGMotion.popover, value: state)
@@ -204,7 +214,7 @@ public struct LGActionButton: View {
 
     @ViewBuilder
     private var leadingIndicator: some View {
-        let iconSize = max(12, controlSize.fontSize)
+        let iconSize = max(12, effectiveControlSize.fontSize)
         Group {
             switch state {
             case .idle:
@@ -382,11 +392,13 @@ public struct LGSlideToConfirm: View {
 
     @State private var phase: Phase = .idle
     @State private var dragOffset: CGFloat = 0
+    @State private var dragRejected = false
     @State private var confirmTask: Task<Void, Never>?
     @State private var resetTask: Task<Void, Never>?
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
@@ -431,25 +443,30 @@ public struct LGSlideToConfirm: View {
         self.onConfirm = { await onConfirm() }
     }
 
+    private var effectiveControlSize: LGControlSize {
+        controlSize == .regular ? overrides.resolvedControlSize(fallback: .regular) : controlSize
+    }
+
     private var trackHeight: CGFloat {
-        switch controlSize {
+        let base: CGFloat = switch effectiveControlSize {
         case .small: 40
         case .regular: 48
         case .large: 56
         }
+        return overrides.resolvedControlHeight(fallback: base)
     }
 
     private var thumbInset: CGFloat { 4 }
 
     private var thumbDiameter: CGFloat {
-        trackHeight - thumbInset * 2
+        max(16, trackHeight - thumbInset * 2)
     }
 
     private var resolvedTint: Color {
         if phase == .confirmed {
             return theme.success
         }
-        return tint ?? theme.accent
+        return overrides.resolvedTint(explicit: tint, fallback: theme.accent)
     }
 
     private var labelText: String {
@@ -470,7 +487,8 @@ public struct LGSlideToConfirm: View {
             case .confirming, .confirmed: maxTravel
             }
 
-            let trackShape = RoundedRectangle(cornerRadius: config.scaledRadius(trackHeight / 2), style: .continuous)
+            let trackRadius = overrides.resolvedCornerRadius(base: trackHeight / 2, config: config)
+            let trackShape = RoundedRectangle(cornerRadius: trackRadius, style: .continuous)
 
             ZStack(alignment: .leading) {
                 // Progress fill wash inside the glass track
@@ -483,7 +501,7 @@ public struct LGSlideToConfirm: View {
                 HStack {
                     Spacer(minLength: thumbDiameter + 8)
                     Text(labelText)
-                        .font(.system(size: config.scaledFont(controlSize.fontSize), weight: .semibold, design: config.fontDesign))
+                        .font(.system(size: config.scaledFont(effectiveControlSize.fontSize), weight: .semibold, design: config.fontDesign))
                         .foregroundStyle(phase == .confirmed ? theme.success : .primary)
                         .opacity(phase == .dragging ? max(0.25, 1.0 - Double(clampedProgress) * 0.9) : 1.0)
                         .lineLimit(1)
@@ -502,16 +520,21 @@ public struct LGSlideToConfirm: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .lgGlass(.regular, cornerRadius: trackHeight / 2)
             .contentShape(trackShape)
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .local)
                     .onChanged { value in
-                        guard isEnabled else { return }
+                        guard isEnabled, !dragRejected else { return }
                         if phase == .idle {
-                            guard LGSlideToConfirmMath.isThumbHit(
+                            let isHorizontal = abs(value.translation.width) > abs(value.translation.height)
+                            let hitsThumb = LGSlideToConfirmMath.isThumbHit(
                                 startX: value.startLocation.x,
                                 thumbInset: thumbInset,
                                 thumbDiameter: thumbDiameter
-                            ) else { return }
+                            )
+                            guard isHorizontal && hitsThumb else {
+                                dragRejected = true
+                                return
+                            }
                             phase = .dragging
                         }
                         guard phase == .dragging else { return }
@@ -521,6 +544,7 @@ public struct LGSlideToConfirm: View {
                         )
                     }
                     .onEnded { value in
+                        dragRejected = false
                         guard isEnabled, phase == .dragging else { return }
                         let velocity = value.velocity.width
                         if LGSlideToConfirmMath.shouldComplete(
@@ -555,6 +579,7 @@ public struct LGSlideToConfirm: View {
         }
         .frame(height: trackHeight)
         .onDisappear {
+            dragRejected = false
             confirmTask?.cancel()
             confirmTask = nil
             resetTask?.cancel()

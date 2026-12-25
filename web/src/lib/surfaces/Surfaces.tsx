@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ensureScrollActivityTracker } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { resolveCornerRadius, scaledRadius } from '../core/spec.ts';
 import { useLGOverrides, useLGTheme } from '../core/theme.tsx';
@@ -15,37 +16,17 @@ export function LGPigmentBackground({
   style?: React.CSSProperties;
 }) {
   const { preferences, reduceMotion, usesDynamicGlass } = useLGTheme();
-  const canvasRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    let timer: number | undefined;
-    let isScrolling = false;
-    const onScroll = () => {
-      if (!isScrolling) {
-        isScrolling = true;
-        canvasRef.current?.setAttribute('data-scrolling', 'true');
-      }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        isScrolling = false;
-        canvasRef.current?.setAttribute('data-scrolling', 'false');
-      }, 140);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll, { capture: true });
-      window.clearTimeout(timer);
-    };
+    ensureScrollActivityTracker();
   }, []);
 
   const animates = isActive && preferences.backgroundMotion && !reduceMotion && usesDynamicGlass;
 
   return (
     <div
-      ref={canvasRef}
       className={`lg-pigment-canvas ${className}`}
       data-animates={animates ? 'true' : 'false'}
-      data-scrolling="false"
       style={style}
       aria-hidden="true"
     >
@@ -58,7 +39,7 @@ export function LGPigmentBackground({
   );
 }
 
-export function LGNoiseOverlay({ opacity = 0.035 }: { opacity?: number }) {
+export function LGNoiseOverlay({ opacity = 0.028 }: { opacity?: number }) {
   return <div className="lg-noise" style={{ opacity }} aria-hidden="true" />;
 }
 
@@ -208,7 +189,19 @@ export function LGGlassSurface({
     <div
       className={`${variantClass} ${interactive ? 'lg-card-interactive lg-focusable' : ''} ${className}`}
       data-dims={dimsBackdrop ? 'true' : 'false'}
+      tabIndex={interactive ? 0 : undefined}
+      role={interactive && onClick ? 'button' : undefined}
       onClick={onClick}
+      onKeyDown={
+        interactive && onClick
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       style={{
         borderRadius: r,
         padding,
@@ -324,6 +317,34 @@ export function LGScrollView({
 }) {
   const [refreshing, setRefreshing] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
+  const onOffsetRef = useRef(onScrollOffsetChange);
+  onOffsetRef.current = onScrollOffsetChange;
+  const pendingOffsetRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (!onOffsetRef.current) return;
+    pendingOffsetRef.current = e.currentTarget.scrollTop;
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        if (pendingOffsetRef.current !== null) {
+          const next = pendingOffsetRef.current;
+          pendingOffsetRef.current = null;
+          onOffsetRef.current?.(next);
+        }
+      });
+    }
+  };
 
   const triggerRefresh = async () => {
     if (!onRefresh || refreshing) return;
@@ -338,9 +359,9 @@ export function LGScrollView({
   return (
     <div
       ref={ref}
-      className={`lg-gallery-scroll ${className}`}
+      className={`lg-scroll-view ${className}`.trim()}
       style={style}
-      onScroll={(e) => onScrollOffsetChange?.(e.currentTarget.scrollTop)}
+      onScroll={onScrollOffsetChange ? handleScroll : undefined}
     >
       {onRefresh && (
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
@@ -395,17 +416,37 @@ export function LGSplitter({
   const [dragging, setDragging] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const startRef = useRef<{ pos: number; ratio: number; total: number } | null>(null);
+  const pendingPosRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastRatioRef = useRef(defaultRatio);
+  lastRatioRef.current = ratio;
 
   useEffect(() => {
     if (!dragging) return;
-    const onMove = (e: PointerEvent) => {
+    const flushMove = () => {
+      rafRef.current = null;
       const start = startRef.current;
-      if (!start) return;
-      const cur = axis === 'horizontal' ? e.clientX : e.clientY;
-      const next = start.ratio + (cur - start.pos) / Math.max(1, start.total);
-      setRatio(Math.min(maxRatio, Math.max(minRatio, next)));
+      const cur = pendingPosRef.current;
+      if (!start || cur === null) return;
+      const raw = start.ratio + (cur - start.pos) / Math.max(1, start.total);
+      const clamped = Math.round(Math.min(maxRatio, Math.max(minRatio, raw)) * 1000) / 1000;
+      if (clamped !== lastRatioRef.current) {
+        lastRatioRef.current = clamped;
+        setRatio(clamped);
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      pendingPosRef.current = axis === 'horizontal' ? e.clientX : e.clientY;
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(flushMove);
+      }
     };
     const onUp = () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      pendingPosRef.current = null;
       setDragging(false);
       startRef.current = null;
     };
@@ -413,6 +454,10 @@ export function LGSplitter({
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -437,9 +482,26 @@ export function LGSplitter({
       </div>
       <div
         role="separator"
+        tabIndex={0}
+        className="lg-splitter-handle lg-focusable"
+        data-dragging={dragging ? 'true' : 'false'}
+        aria-orientation={axis === 'horizontal' ? 'vertical' : 'horizontal'}
         aria-label="调整分栏比例"
+        aria-valuemin={Math.round(minRatio * 100)}
+        aria-valuemax={Math.round(maxRatio * 100)}
         aria-valuenow={Math.round(ratio * 100)}
         onDoubleClick={() => setRatio(0.5)}
+        onKeyDown={(e) => {
+          const decKey = axis === 'horizontal' ? 'ArrowLeft' : 'ArrowUp';
+          const incKey = axis === 'horizontal' ? 'ArrowRight' : 'ArrowDown';
+          if (e.key === decKey) {
+            e.preventDefault();
+            setRatio((r) => Math.max(minRatio, Math.round((r - 0.05) * 1000) / 1000));
+          } else if (e.key === incKey) {
+            e.preventDefault();
+            setRatio((r) => Math.min(maxRatio, Math.round((r + 0.05) * 1000) / 1000));
+          }
+        }}
         onPointerDown={(e) => {
           const rect = containerRef.current?.getBoundingClientRect();
           if (!rect) return;
@@ -461,6 +523,7 @@ export function LGSplitter({
         }}
       >
         <div
+          className="lg-splitter-pill"
           style={{
             borderRadius: 999,
             background: dragging ? 'var(--lg-accent)' : 'var(--lg-border)',
@@ -484,19 +547,51 @@ export function LGFlipCard({
   front,
   back,
   onToggle,
+  className = '',
   style,
 }: {
   isFlipped: boolean;
   front: React.ReactNode;
   back: React.ReactNode;
   onToggle?: () => void;
+  className?: string;
   style?: React.CSSProperties;
 }) {
   return (
-    <div className="lg-flip-perspective" onClick={onToggle} style={{ cursor: onToggle ? 'pointer' : undefined, ...style }}>
+    <div
+      className={`lg-flip-perspective ${onToggle ? 'lg-focusable' : ''} ${className}`}
+      data-interactive={onToggle ? 'true' : 'false'}
+      tabIndex={onToggle ? 0 : undefined}
+      role={onToggle ? 'button' : undefined}
+      aria-pressed={onToggle ? isFlipped : undefined}
+      onClick={onToggle}
+      onKeyDown={
+        onToggle
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onToggle();
+              }
+            }
+          : undefined
+      }
+      style={style}
+    >
       <div className="lg-flip-inner" data-flipped={isFlipped ? 'true' : 'false'}>
-        <div className="lg-flip-face">{front}</div>
-        <div className="lg-flip-face lg-flip-back">{back}</div>
+        <div
+          className="lg-flip-face"
+          aria-hidden={isFlipped ? 'true' : undefined}
+          style={{ pointerEvents: isFlipped ? 'none' : 'auto' }}
+        >
+          {front}
+        </div>
+        <div
+          className="lg-flip-face lg-flip-back"
+          aria-hidden={!isFlipped ? 'true' : undefined}
+          style={{ pointerEvents: !isFlipped ? 'none' : 'auto' }}
+        >
+          {back}
+        </div>
       </div>
     </div>
   );

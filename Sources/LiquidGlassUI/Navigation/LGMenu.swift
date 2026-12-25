@@ -178,7 +178,7 @@ public struct LGMenu: View {
                     .matchedGeometryEffect(id: "lg.menu.horiz.active", in: menuIndicatorNS)
             } else if hovered && !item.isDisabled {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                    .fill(theme.selectionFill.opacity(0.58))
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: config.scaledRadius(LG.Radius.sm), style: .continuous))
@@ -211,6 +211,7 @@ public struct LGMenu: View {
                     interaction: .row,
                     selected: isSelected,
                     liftsOnHover: false,
+                    scalesCornerRadius: false,
                     action: {
                         if item.hasChildren && !isCollapsed {
                             withAnimation(reduceMotion || config.motion == .instant ? nil : config.motion.animation) {
@@ -295,6 +296,7 @@ public struct LGMenu: View {
             interaction: .row,
             selected: isSelected,
             liftsOnHover: false,
+            scalesCornerRadius: false,
             action: {
                 openHorizontalSubmenuID = nil
                 select(item)
@@ -318,7 +320,9 @@ public struct LGMenu: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
-                (isSelected || hovered) && !item.isDisabled ? theme.selectionFill : .clear,
+                !item.isDisabled
+                    ? (isSelected ? theme.selectionFill : (hovered ? theme.selectionFill.opacity(0.58) : .clear))
+                    : .clear,
                 in: RoundedRectangle(cornerRadius: radius, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))

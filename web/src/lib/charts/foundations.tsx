@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ensureScrollActivityTracker, isActivelyScrolling } from '../core/hooks.ts';
 import { LGIcon } from '../core/icons.tsx';
 import { chartSeriesColors } from '../core/palettes.ts';
-import { useLGChartStyle, useLGTheme } from '../core/theme.tsx';
+import { useLGChartStyle, useLGOverrides, useLGTheme } from '../core/theme.tsx';
 
 export interface LGChartSyncState {
   activeIndex: number | null;
@@ -16,31 +17,88 @@ export function LGChartSyncProvider({ children }: { children: React.ReactNode })
     activeIndex: null,
     sourceID: null,
   });
-  return (
-    <ChartSyncContext.Provider
-      value={{
-        activeIndex: state.activeIndex,
-        sourceID: state.sourceID,
-        setActive: (activeIndex, sourceID) => {
-          setState((prev) => {
-            if (activeIndex === null && prev.sourceID !== sourceID) return prev;
-            return { activeIndex, sourceID: activeIndex === null ? null : sourceID };
-          });
-        },
-      }}
-    >
-      {children}
-    </ChartSyncContext.Provider>
+
+  const setActive = useCallback((activeIndex: number | null, sourceID: string) => {
+    setState((prev) => {
+      if (activeIndex === null && prev.sourceID !== sourceID) return prev;
+      const nextSource = activeIndex === null ? null : sourceID;
+      if (prev.activeIndex === activeIndex && prev.sourceID === nextSource) return prev;
+      return { activeIndex, sourceID: nextSource };
+    });
+  }, []);
+
+  const value = useMemo<LGChartSyncState>(
+    () => ({
+      activeIndex: state.activeIndex,
+      sourceID: state.sourceID,
+      setActive,
+    }),
+    [state.activeIndex, state.sourceID, setActive]
   );
+
+  return <ChartSyncContext.Provider value={value}>{children}</ChartSyncContext.Provider>;
 }
 
 export function useLGChartSync() {
   return useContext(ChartSyncContext);
 }
 
-export function useChartPalette(): string[] {
+export function useChartPalette(tint?: string): string[] {
   const { colors } = useLGTheme();
-  return chartSeriesColors(colors);
+  const overrides = useLGOverrides();
+  const resolvedTint = tint ?? overrides.tint;
+  return useMemo(() => {
+    const base = chartSeriesColors(colors);
+    if (!resolvedTint) return base;
+    const lower = resolvedTint.toLowerCase();
+    return [resolvedTint, ...base.filter((c) => c.toLowerCase() !== lower)];
+  }, [colors, resolvedTint]);
+}
+
+/**
+ * Caches SVG DOMRect on pointer enter and invalidates on leave / resize / scroll,
+ * preventing synchronous forced layouts on every 120Hz pointermove tick and
+ * suppressing scroll-induced synthetic hover thrashing.
+ */
+export function useCachedSvgRect() {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+
+  useEffect(() => {
+    ensureScrollActivityTracker();
+    const invalidate = () => {
+      rectRef.current = null;
+    };
+    window.addEventListener('resize', invalidate, { passive: true });
+    window.addEventListener('scroll', invalidate, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('resize', invalidate);
+      window.removeEventListener('scroll', invalidate, { capture: true });
+    };
+  }, []);
+
+  const handlePointerEnter = useCallback(() => {
+    if (isActivelyScrolling()) return;
+    if (svgRef.current) {
+      rectRef.current = svgRef.current.getBoundingClientRect();
+    }
+  }, []);
+
+  const handlePointerLeave = useCallback(() => {
+    rectRef.current = null;
+  }, []);
+
+  const getRect = useCallback((): DOMRect | null => {
+    if (isActivelyScrolling()) return null;
+    if (rectRef.current) return rectRef.current;
+    if (svgRef.current) {
+      rectRef.current = svgRef.current.getBoundingClientRect();
+      return rectRef.current;
+    }
+    return null;
+  }, []);
+
+  return { svgRef, handlePointerEnter, handlePointerLeave, getRect };
 }
 
 export function LGChartHeader({
@@ -48,6 +106,7 @@ export function LGChartHeader({
   subtitle,
   metric,
   metricCaption,
+  reserveMetricSpace = false,
   showTable,
   onToggleTable,
 }: {
@@ -55,11 +114,13 @@ export function LGChartHeader({
   subtitle?: string;
   metric?: string;
   metricCaption?: string;
+  reserveMetricSpace?: boolean;
   showTable?: boolean;
   onToggleTable?: () => void;
 }) {
   const { colors, isDark } = useLGTheme();
   const { effectiveChartStyle } = useLGChartStyle();
+  const showMetricRow = metric !== undefined || reserveMetricSpace;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
@@ -81,6 +142,7 @@ export function LGChartHeader({
               fontSize: 11,
               fontWeight: 550,
               cursor: 'pointer',
+              flexShrink: 0,
               color: showTable ? colors.accent : 'var(--lg-fg-muted)',
               background: showTable
                 ? `color-mix(in srgb, ${colors.accent} ${isDark ? 24 : 14}%, transparent)`
@@ -95,15 +157,123 @@ export function LGChartHeader({
           </button>
         )}
       </div>
-      {metric && (
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, height: 24 }}>
-          <span className="lg-tabular" style={{ fontSize: 17, fontWeight: 700 }}>{metric}</span>
-          {metricCaption && <span className="lg-text-caption lg-muted">{metricCaption}</span>}
+      {showMetricRow && (
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, height: 24, minHeight: 24, overflow: 'hidden' }}>
+          {metric ? (
+            <>
+              <span className="lg-tabular" style={{ fontSize: 17, fontWeight: 700, whiteSpace: 'nowrap' }}>{metric}</span>
+              {metricCaption && (
+                <span
+                  className="lg-text-caption lg-muted"
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                >
+                  {metricCaption}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="lg-text-caption lg-subtle" style={{ opacity: 0.7 }}>
+              {metricCaption ?? '悬停查看详情'}
+            </span>
+          )}
         </div>
       )}
     </div>
   );
 }
+
+export interface LGChartTooltipEntry {
+  id: string;
+  label: string;
+  value: string;
+  color?: string;
+}
+
+export const LGChartTooltip = React.memo(function LGChartTooltip({
+  visible,
+  xPercent,
+  yPercent = 6,
+  title,
+  entries,
+}: {
+  visible: boolean;
+  xPercent: number;
+  yPercent?: number;
+  title?: string;
+  entries: readonly LGChartTooltipEntry[];
+}) {
+  const { config } = useLGTheme();
+  if (!visible || entries.length === 0) return null;
+  const clampedX = Math.max(4, Math.min(96, xPercent));
+  const clampedY = Math.max(4, Math.min(72, yPercent));
+  const alignTransform =
+    clampedX > 62 ? 'translateX(calc(-100% - 10px))' : clampedX < 30 ? 'translateX(10px)' : 'translateX(-50%)';
+
+  return (
+    <div
+      className="lg-popover-glass"
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'absolute',
+        left: `${clampedX}%`,
+        top: `${clampedY}%`,
+        transform: alignTransform,
+        zIndex: 20,
+        pointerEvents: 'none',
+        minWidth: 118,
+        maxWidth: 210,
+        padding: '7px 10px',
+        borderRadius: 10,
+        fontSize: 11.5,
+        lineHeight: 1.35,
+        transition: config.motion === 'instant' ? 'none' : 'left 90ms ease-out, top 90ms ease-out',
+      }}
+    >
+      {title && (
+        <div
+          style={{
+            fontWeight: 650,
+            fontSize: 11,
+            color: 'var(--lg-fg)',
+            marginBottom: 4,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {title}
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {entries.map((entry) => (
+          <div
+            key={entry.id}
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--lg-fg-muted)', minWidth: 0 }}>
+              {entry.color && (
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    background: entry.color,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.label}</span>
+            </span>
+            <span className="lg-tabular" style={{ fontWeight: 700, color: 'var(--lg-fg)', flexShrink: 0 }}>
+              {entry.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+});
 
 export function LGChartLegend({
   entries,
@@ -125,11 +295,12 @@ export function LGChartLegend({
 export function LGChartPlotWell({ children, padding = 10 }: { children: React.ReactNode; padding?: number }) {
   const { isDark } = useLGTheme();
   const { effectiveChartStyle } = useLGChartStyle();
-  if (effectiveChartStyle === 'minimal') return <div>{children}</div>;
+  if (effectiveChartStyle === 'minimal') return <div style={{ position: 'relative' }}>{children}</div>;
   if (effectiveChartStyle === 'solid') {
     return (
       <div
         style={{
+          position: 'relative',
           padding,
           borderRadius: 10,
           background: `rgba(var(--lg-window-base-rgb), ${isDark ? 0.52 : 0.62})`,
@@ -143,6 +314,7 @@ export function LGChartPlotWell({ children, padding = 10 }: { children: React.Re
   return (
     <div
       style={{
+        position: 'relative',
         padding,
         borderRadius: 12,
         background: `linear-gradient(to bottom, rgba(255,255,255,${isDark ? 0.04 : 0.24}), transparent)`,

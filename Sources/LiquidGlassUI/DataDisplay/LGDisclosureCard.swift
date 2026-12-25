@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// General-purpose glass accordion/disclosure card with animated chevron and Reduce Motion support.
+/// General-purpose glass accordion/disclosure card with animated chevron, full-width header hover, and Reduce Motion support.
 public struct LGDisclosureCard<Accessory: View, Content: View>: View {
     public let title: String
     public var subtitle: String?
@@ -11,9 +11,13 @@ public struct LGDisclosureCard<Accessory: View, Content: View>: View {
     @ViewBuilder public var accessory: () -> Accessory
     @ViewBuilder public var content: () -> Content
 
+    @State private var isHeaderHovered = false
+    @State private var isHeaderFocused = false
+
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
     @Environment(\.lgOverrides) private var overrides
+    @Environment(\.lgFocusVisible) private var focusVisible
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
@@ -40,24 +44,41 @@ public struct LGDisclosureCard<Accessory: View, Content: View>: View {
         let resolvedTint = overrides.resolvedTint(explicit: tint, fallback: theme.accent)
         let pad = config.scaledSpace(LG.Space.md)
         let contentInsets = overrides.resolvedContentInsets(fallback: EdgeInsets(top: pad, leading: pad, bottom: pad, trailing: pad))
-        let explicitRadius = (cornerRadius ?? overrides.cornerRadius).map { max(0, $0) }
+        let radiusResolution = LGTaskProgressMath.resolvedCardRadius(
+            explicit: cornerRadius,
+            override: overrides.cornerRadius,
+            base: LG.Radius.md,
+            config: config
+        )
+        let effectiveRadius = radiusResolution.effectiveRadius
         let cardConfig: LGComponentConfig = {
+            guard let custom = radiusResolution.explicitOverride else { return config }
             var next = config
-            next.customCardRadius = explicitRadius
+            next.customCardRadius = custom
             return next
         }()
         let scale = overrides.resolvedAnimationScale()
-        let contentAnimation: Animation? = (reduceMotion || config.motion == .instant || scale == 0)
-            ? nil
-            : (scale == 1 ? LG.Motion.content : LG.Motion.content.speed(1 / scale))
+        let allowsMotion = !reduceMotion && config.motion != .instant && scale > 0
+        let contentAnimation: Animation? = allowsMotion
+            ? (scale == 1 ? LG.Motion.content : LG.Motion.content.speed(1 / scale))
+            : nil
+        let hoverAnimation: Animation? = allowsMotion
+            ? LGMotion.easeOut(overrides.scaledDuration(0.14))
+            : nil
+        let showHeaderFocus = isHeaderFocused && focusVisible
+
         let cardContent = VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: LG.Space.sm) {
+            HStack(alignment: .center, spacing: LG.Space.sm) {
                 LGFocusButton(
-                    cornerRadius: LG.Radius.sm,
+                    cornerRadius: effectiveRadius,
                     accessibilityText: isExpanded
                         ? LGStrings.formatted("lg.section.collapse", defaultValue: "收起%@", title)
                         : LGStrings.formatted("lg.section.expand", defaultValue: "展开%@", title),
+                    interaction: .row,
                     liftsOnHover: false,
+                    parentHandlesFeedback: true,
+                    onFocusChange: { isHeaderFocused = $0 },
+                    scalesCornerRadius: false,
                     action: {
                         withAnimation(contentAnimation) {
                             isExpanded.toggle()
@@ -87,7 +108,7 @@ public struct LGDisclosureCard<Accessory: View, Content: View>: View {
                         }
                         Spacer(minLength: LG.Space.sm)
                     }
-                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .accessibilityValue(
@@ -98,24 +119,48 @@ public struct LGDisclosureCard<Accessory: View, Content: View>: View {
 
                 accessory()
             }
+            .padding(.top, contentInsets.top)
+            .padding(.bottom, isExpanded ? max(LG.Space.sm, contentInsets.top * 0.85) : contentInsets.bottom)
+            .padding(.leading, contentInsets.leading)
+            .padding(.trailing, contentInsets.trailing)
+            .contentShape(Rectangle())
+            .background {
+                let headerFill: Color = if showHeaderFocus {
+                    theme.focusRing.opacity(0.14)
+                } else if isHeaderHovered {
+                    theme.selectionFill.opacity(0.50)
+                } else {
+                    .clear
+                }
+                Rectangle()
+                    .fill(headerFill)
+                    .allowsHitTesting(false)
+            }
+            .animation(hoverAnimation, value: isHeaderHovered)
+            .animation(hoverAnimation, value: showHeaderFocus)
+            .onHover { isHeaderHovered = $0 }
 
             if isExpanded {
                 LGSoftDivider()
-                    .padding(.vertical, LG.Space.sm)
+                    .padding(.horizontal, contentInsets.leading)
                 content()
+                    .padding(.top, LG.Space.sm)
+                    .padding(.leading, contentInsets.leading)
+                    .padding(.trailing, contentInsets.trailing)
+                    .padding(.bottom, contentInsets.bottom)
                     .transition(.opacity)
             }
         }
-        .padding(contentInsets)
+        .clipShape(RoundedRectangle(cornerRadius: effectiveRadius, style: .continuous))
 
         Group {
-            if explicitRadius != nil {
+            if radiusResolution.explicitOverride != nil {
                 cardContent.background {
-                    Color.clear.lgCard(radius: LG.Radius.md, tint: tint)
+                    Color.clear.lgCard(radius: LG.Radius.md, tint: tint ?? overrides.tint)
                         .environment(\.lgComponentConfig, cardConfig)
                 }
             } else {
-                cardContent.lgCard(radius: LG.Radius.md, tint: tint)
+                cardContent.lgCard(radius: LG.Radius.md, tint: tint ?? overrides.tint)
             }
         }
         .animation(contentAnimation, value: isExpanded)

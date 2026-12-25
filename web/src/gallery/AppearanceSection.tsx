@@ -4,10 +4,8 @@ import {
   LGCard,
   LGGlassSlider,
   LGOverridesProvider,
-  LGSectionHeader,
   LGSegmentedControl,
   LGSettingsFormRow,
-  LGSettingsSectionCard,
   LGSwitch,
   useLGTheme,
   type LGChartStyle,
@@ -15,6 +13,7 @@ import {
   type LGFontDesign,
   type LGMotionPreset,
 } from '../lib/index.ts';
+import { DemoCard } from './OverviewAndMotion.tsx';
 
 export function AppearanceSection({
   overrideTintKey,
@@ -46,14 +45,20 @@ export function AppearanceSection({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <LGAppearanceSettingsPanel />
+      <div id="demo-palette-panel" style={{ scrollMarginTop: 18 }}>
+        <LGAppearanceSettingsPanel />
+      </div>
 
-      <LGSettingsSectionCard>
-        <LGSectionHeader
-          title="全局形态、密度、动效与排版（控制下方全部分类）"
-          icon="wand"
-          trailing={<LGButton size="small" onClick={resetPreferences}>恢复默认设置</LGButton>}
-        />
+      <DemoCard
+        id="demo-global-config"
+        title="全局形态、密度、动效与排版"
+        tags={['useLGTheme()', 'updateConfig()']}
+        description="统一调整全站圆角阶梯、动效节奏、字体族与倍率参数，所有分类页面实时生效。"
+        icon="wand"
+        trailing={<LGButton size="small" onClick={resetPreferences}>恢复默认设置</LGButton>}
+        code={`const { config, updateConfig } = useLGTheme();
+updateConfig({ corners: 'pill', motion: 'spring', fontDesign: 'rounded' });`}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <LGSettingsFormRow
             label="圆角风格"
@@ -117,10 +122,19 @@ export function AppearanceSection({
             />
           </div>
         </div>
-      </LGSettingsSectionCard>
+      </DemoCard>
 
-      <LGSettingsSectionCard>
-        <LGSectionHeader title="控件覆写与数据图表全局控制" icon="sliders" />
+      <DemoCard
+        id="demo-overrides"
+        title="子树覆写与图表渲染风格"
+        tags={['<LGOverridesProvider />', 'setChartStyle()']}
+        description="支持在局部区域覆写主题色、圆角与控件高度，遵循「组件显式参数 > 子树覆写 > 全局配置」优先级。"
+        icon="sliders"
+        code={`<LGOverridesProvider overrides={{ tint: colors.accentSecondary, cornerRadius: 12, controlHeight: 36 }}>
+  <LGButton kind="prominent">继承子树覆写</LGButton>
+  <LGButton kind="prominent" tint={colors.success} cornerRadius={999}>显式参数优先</LGButton>
+</LGOverridesProvider>`}
+      >
         <LGSettingsFormRow
           label="图表渲染风格"
           description={!usesDynamicGlass && chartStyle === 'liquidGlass' ? '液态玻璃已关闭，当前自动降级为「经典实底」' : '同步作用于「数据与图表」分类下的全部 12 类 SVG 图表'}
@@ -180,7 +194,7 @@ export function AppearanceSection({
             </div>
           </LGOverridesProvider>
         </LGCard>
-      </LGSettingsSectionCard>
+      </DemoCard>
     </div>
   );
 }

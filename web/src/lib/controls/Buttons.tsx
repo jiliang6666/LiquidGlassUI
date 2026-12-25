@@ -152,7 +152,7 @@ export function LGIconButton({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const { config, colors } = useLGTheme();
+  const { config } = useLGTheme();
   const overrides = useLGOverrides();
   const resolvedTint = tint ?? overrides.tint;
   const r = cornerRadius ?? (overrides.cornerRadius !== undefined ? overrides.cornerRadius : scaledRadius(8, config));
@@ -160,6 +160,7 @@ export function LGIconButton({
     <button
       type="button"
       className={`lg-icon-btn lg-focusable ${className}`}
+      data-active={active ? 'true' : 'false'}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
@@ -167,8 +168,7 @@ export function LGIconButton({
         width: size,
         height: size,
         borderRadius: r,
-        color: active ? resolvedTint ?? colors.accent : undefined,
-        background: active ? `color-mix(in srgb, ${resolvedTint ?? colors.accent} 16%, transparent)` : undefined,
+        ...(resolvedTint ? ({ '--lg-icon-tint': resolvedTint } as React.CSSProperties) : undefined),
         ...style,
       }}
     >
@@ -185,6 +185,7 @@ export function LGFloatingActionButton({
   tone = 'chrome',
   tint,
   onClick,
+  className = '',
   style,
 }: {
   icon: string;
@@ -193,6 +194,7 @@ export function LGFloatingActionButton({
   tone?: 'chrome' | 'adaptive' | 'darkOverlay';
   tint?: string;
   onClick?: () => void;
+  className?: string;
   style?: React.CSSProperties;
 }) {
   const { colors } = useLGTheme();
@@ -204,7 +206,7 @@ export function LGFloatingActionButton({
         type="button"
         onClick={onClick}
         aria-label={label}
-        className="lg-floating-glass lg-focusable"
+        className={`lg-floating-glass lg-fab lg-focusable ${className}`}
         data-tone={tone}
         style={{
           width: size,
@@ -215,7 +217,7 @@ export function LGFloatingActionButton({
           justifyContent: 'center',
           cursor: 'pointer',
           color: tone === 'darkOverlay' ? '#FFFFFF' : effectiveTint ?? colors.accent,
-          transition: 'transform 140ms var(--lg-spring-ease)',
+          ...({ '--lg-fab-tint': effectiveTint ?? colors.accent } as React.CSSProperties),
           ...style,
         }}
       >
@@ -262,9 +264,11 @@ export function LGActionButton({
   failureTitle = '操作失败',
   icon = 'arrowRight',
   tint,
-  size = 'regular',
+  size,
   variant = 'tinted',
   onAction,
+  className = '',
+  style,
 }: {
   title: string;
   pendingTitle?: string;
@@ -275,8 +279,11 @@ export function LGActionButton({
   size?: LGControlSize;
   variant?: LGGlassVariant;
   onAction: () => Promise<void> | void;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
   const { colors, config, isDark } = useLGTheme();
+  const overrides = useLGOverrides();
   const [phase, setPhase] = useState<'idle' | 'pending' | 'success' | 'failure'>('idle');
   const timerRef = useRef<number | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -288,11 +295,18 @@ export function LGActionButton({
     };
   }, []);
 
-  const activeTint = phase === 'success' ? colors.success : phase === 'failure' ? colors.danger : tint ?? colors.accent;
+  const resolvedSize = size ?? overrides.controlSize ?? 'regular';
+  const activeTint =
+    phase === 'success'
+      ? colors.success
+      : phase === 'failure'
+        ? colors.danger
+        : tint ?? overrides.tint ?? colors.accent;
   const resolvedVariant: LGGlassVariant = phase === 'success' || phase === 'failure' ? 'tinted' : variant;
-  const h = size === 'small' ? 32 : size === 'large' ? 44 : 38;
+  const baseH = resolvedSize === 'small' ? 32 : resolvedSize === 'large' ? 44 : 38;
+  const h = resolveControlHeight(undefined, overrides, baseH);
   const label = phase === 'pending' ? pendingTitle : phase === 'success' ? successTitle : phase === 'failure' ? failureTitle : title;
-  const r = scaledRadius(h / 2, config);
+  const r = resolveCornerRadius(undefined, overrides, h / 2, config);
 
   const run = async () => {
     if (phase === 'pending') return;
@@ -317,13 +331,14 @@ export function LGActionButton({
       tint={activeTint}
       cornerRadius={r}
       padding={0}
-      style={{ display: 'inline-flex', borderRadius: r }}
+      className={`${phase !== 'pending' ? 'lg-action-btn-surface' : ''} ${className}`}
+      style={{ display: 'inline-flex', borderRadius: r, ...style }}
     >
       <button
         type="button"
         onClick={run}
         disabled={phase === 'pending'}
-        className="lg-focusable"
+        className="lg-action-btn lg-focusable"
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -334,7 +349,7 @@ export function LGActionButton({
           background: 'transparent',
           cursor: phase === 'pending' ? 'wait' : 'pointer',
           borderRadius: r,
-          fontSize: LGControlMetrics[size].fontSize * config.fontScale,
+          fontSize: LGControlMetrics[resolvedSize].fontSize * config.fontScale,
           fontWeight: 600,
           color:
             phase === 'success'
@@ -471,7 +486,9 @@ export function LGSlideToConfirm({
     }
   };
 
-  const maxTravelEstimate = Math.max(1, (trackRef.current?.clientWidth ?? 260) - thumbDiameter - thumbInset * 2);
+  const maxTravelEstimate =
+    dragOriginRef.current?.maxTravel ??
+    Math.max(1, (trackRef.current?.clientWidth ?? 260) - thumbDiameter - thumbInset * 2);
   const progress = Math.min(1, Math.max(0, dragOffset / maxTravelEstimate));
 
   return (
@@ -503,12 +520,26 @@ export function LGSlideToConfirm({
           borderRadius: trackRadius,
           overflow: 'hidden',
           userSelect: 'none',
-          touchAction: 'none',
+          touchAction: 'pan-y',
           cursor: phase === 'dragging' ? 'grabbing' : phase === 'idle' ? 'grab' : 'default',
           display: 'flex',
           alignItems: 'center',
         }}
       >
+        {/* Dedicated thumb hit-zone restricts touch-action: none to the thumb while letting empty track pan vertically */}
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: thumbDiameter + thumbInset * 2 + 12,
+            touchAction: 'none',
+            pointerEvents: phase === 'idle' ? 'auto' : 'none',
+            zIndex: 2,
+          }}
+        />
         {/* Progress fill matches track corner radius */}
         <div
           aria-hidden="true"

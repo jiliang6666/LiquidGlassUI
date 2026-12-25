@@ -348,4 +348,43 @@ struct KitTests {
         }
         _ = (actionCard, progressCard)
     }
+
+    @Test("Metric and ring components default animatesOnAppear to false and support explicit opt-in")
+    func metricAndRingAppearAnimationDefaults() {
+        let ringItems = [
+            LGActivityRingItem(label: "活动", progress: 0.85, startColor: .blue, endColor: .cyan),
+        ]
+
+        // Defaults prevent mid-scroll count-up/sweep rasterization churn.
+        let defaultDouble = LGRollingNumber(value: 128_450.50, precision: 2)
+        let defaultInt = LGRollingNumber(value: 42)
+        let defaultCard = LGStatisticCard(label: "MRR", value: 128_450.50, precision: 2)
+        let defaultGauge = LGGauge(value: 68, in: 0...100)
+        let defaultRings = LGActivityRings(rings: ringItems)
+        let defaultNumericStat = LGStatistic(title: "组件总数", value: 94.0)
+        let defaultStringStat = LGStatistic(title: "外部依赖", value: "0")
+
+        #expect(defaultDouble.animatesOnAppear == false)
+        #expect(defaultInt.animatesOnAppear == false)
+        #expect(defaultCard.animatesOnAppear == false)
+        #expect(defaultGauge.animatesOnAppear == false)
+        #expect(defaultRings.animatesOnAppear == false)
+        #expect(defaultNumericStat.animatesOnAppear == false)
+        #expect(defaultStringStat.animatesOnAppear == false)
+
+        // Explicit opt-in remains supported across all components.
+        let optInDouble = LGRollingNumber(value: 128_450.50, precision: 2, animatesOnAppear: true)
+        let optInInt = LGRollingNumber(value: 42, animatesOnAppear: true)
+        let optInCard = LGStatisticCard(label: "MRR", value: 128_450.50, precision: 2, animatesOnAppear: true)
+        let optInGauge = LGGauge(value: 68, in: 0...100, animatesOnAppear: true)
+        let optInRings = LGActivityRings(rings: ringItems, animatesOnAppear: true)
+        let optInStat = LGStatistic(title: "组件总数", value: 94.0, animatesOnAppear: true)
+
+        #expect(optInDouble.animatesOnAppear == true)
+        #expect(optInInt.animatesOnAppear == true)
+        #expect(optInCard.animatesOnAppear == true)
+        #expect(optInGauge.animatesOnAppear == true)
+        #expect(optInRings.animatesOnAppear == true)
+        #expect(optInStat.animatesOnAppear == true)
+    }
 }

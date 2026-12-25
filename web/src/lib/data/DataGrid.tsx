@@ -23,22 +23,34 @@ export function LGDataGrid<Row extends { id: string }>({
   rows,
   columns,
   selectionMode = 'multiple',
+  selectedIDs,
+  onSelectionChange,
+  sort: controlledSort,
+  onSortChange,
   striped = true,
   searchable = true,
   pageSize = 6,
   renderDetail,
+  className = '',
+  style,
 }: {
   rows: readonly Row[];
   columns: ReadonlyArray<LGGridColumn<Row>>;
   selectionMode?: 'none' | 'single' | 'multiple';
+  selectedIDs?: ReadonlySet<string> | readonly string[];
+  onSelectionChange?: (selection: Set<string>) => void;
+  sort?: LGSortState;
+  onSortChange?: (sort: LGSortState) => void;
   striped?: boolean;
   searchable?: boolean;
   pageSize?: number;
   renderDetail?: (row: Row) => React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
 }) {
-  const { colors, isDark, usesDynamicGlass } = useLGTheme();
-  const [sort, setSort] = useState<LGSortState>({ columnID: null, direction: 'none' });
-  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const { colors, isDark, usesDynamicGlass, config } = useLGTheme();
+  const [uncontrolledSort, setUncontrolledSort] = useState<LGSortState>({ columnID: null, direction: 'none' });
+  const [uncontrolledSelection, setUncontrolledSelection] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [expandedID, setExpandedID] = useState<string | null>(null);
   const [density, setDensity] = useState<'compact' | 'regular' | 'comfortable'>('regular');
@@ -49,11 +61,32 @@ export function LGDataGrid<Row extends { id: string }>({
   );
   const resizeRef = useRef<{ id: string; startX: number; origin: number; min: number; max: number } | null>(null);
 
+  const isSortControlled = controlledSort !== undefined;
+  const sort = isSortControlled ? controlledSort : uncontrolledSort;
+
+  const isSelectionControlled = selectedIDs !== undefined;
+  const selection = useMemo<Set<string>>(() => {
+    if (!isSelectionControlled) return uncontrolledSelection;
+    return selectedIDs instanceof Set ? new Set(selectedIDs) : new Set(selectedIDs);
+  }, [isSelectionControlled, selectedIDs, uncontrolledSelection]);
+
+  const updateSort = (colID: string) => {
+    const next = LGDataGridLogic.nextSort(sort, colID);
+    if (!isSortControlled) setUncontrolledSort(next);
+    onSortChange?.(next);
+  };
+
+  const updateSelection = (next: Set<string>) => {
+    if (!isSelectionControlled) setUncontrolledSelection(next);
+    onSelectionChange?.(next);
+  };
+
   const rowPadY = density === 'compact' ? 6 : density === 'comfortable' ? 13 : 9;
+  const instant = config.motion === 'instant';
 
   const processed = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = q
+    const list = q
       ? rows.filter((r) => {
           for (const v of Object.values(r as Record<string, unknown>)) {
             if (typeof v === 'string' && v.toLowerCase().includes(q)) return true;
@@ -83,7 +116,7 @@ export function LGDataGrid<Row extends { id: string }>({
   const orderedIDs = pageRows.map((r) => r.id);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%' }}>
+    <div className={className} style={{ display: 'flex', flexDirection: 'column', gap: 10, width: '100%', ...style }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
         {searchable && (
           <LGSearchField
@@ -152,10 +185,11 @@ export function LGDataGrid<Row extends { id: string }>({
                 return (
                   <th
                     key={col.id}
+                    aria-sort={isSorted ? sort.direction : undefined}
                     style={{
                       position: 'relative',
                       width: colWidths[col.id] ?? col.width ?? 140,
-                      padding: '8px 12px',
+                      padding: '6px 8px',
                       textAlign: col.align ?? 'left',
                       fontSize: 11.5,
                       fontWeight: 650,
@@ -163,24 +197,18 @@ export function LGDataGrid<Row extends { id: string }>({
                       userSelect: 'none',
                     }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => col.sortable && setSort((s) => LGDataGridLogic.nextSort(s, col.id))}
-                      style={{
-                        border: 'none',
-                        background: 'none',
-                        padding: 0,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        font: 'inherit',
-                        color: 'inherit',
-                        cursor: col.sortable ? 'pointer' : 'default',
-                      }}
-                    >
-                      <span>{col.title}</span>
-                      {col.sortable && <LGIcon name={sortIcon} size={11} />}
-                    </button>
+                    {col.sortable ? (
+                      <button
+                        type="button"
+                        className="lg-grid-sort-btn lg-focusable"
+                        onClick={() => updateSort(col.id)}
+                      >
+                        <span>{col.title}</span>
+                        <LGIcon name={sortIcon} size={11} />
+                      </button>
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', padding: '3px 6px' }}>{col.title}</span>
+                    )}
                     {col.resizable && (
                       <div
                         title="拖动调整列宽（双击重置）"
@@ -231,66 +259,89 @@ export function LGDataGrid<Row extends { id: string }>({
             </tr>
           </thead>
           <tbody>
-            {pageRows.map((row, idx) => {
-              const selected = selection.has(row.id);
-              const exp = expandedID === row.id;
-              return (
-                <React.Fragment key={row.id}>
-                  <tr
-                    className="lg-grid-row"
-                    data-selected={selected ? 'true' : 'false'}
-                    data-striped={striped && idx % 2 === 1 ? 'true' : 'false'}
-                    onClick={(e) => {
-                      const res = LGDataGridLogic.applySelection(selection, anchor, row.id, orderedIDs, {
-                        mode: selectionMode,
-                        shift: e.shiftKey,
-                        toggle: e.metaKey || e.ctrlKey,
-                      });
-                      setSelection(res.selection);
-                      setAnchor(res.anchor);
-                    }}
-                    style={{ cursor: selectionMode === 'none' ? 'default' : 'pointer' }}
-                  >
-                    {renderDetail && (
-                      <td style={{ padding: `${rowPadY}px 6px`, textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          aria-label="展开详情"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setExpandedID(exp ? null : row.id);
+            {pageRows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={columns.length + (renderDetail ? 1 : 0)}
+                  className="lg-text-caption lg-muted"
+                  style={{ padding: '24px 12px', textAlign: 'center' }}
+                >
+                  暂无匹配记录
+                </td>
+              </tr>
+            ) : (
+              pageRows.map((row, idx) => {
+                const selected = selection.has(row.id);
+                const exp = expandedID === row.id;
+                return (
+                  <React.Fragment key={row.id}>
+                    <tr
+                      className="lg-grid-row"
+                      data-selected={selected ? 'true' : 'false'}
+                      data-striped={striped && idx % 2 === 1 ? 'true' : 'false'}
+                      onClick={(e) => {
+                        const res = LGDataGridLogic.applySelection(selection, anchor, row.id, orderedIDs, {
+                          mode: selectionMode,
+                          shift: e.shiftKey,
+                          toggle: e.metaKey || e.ctrlKey,
+                        });
+                        updateSelection(res.selection);
+                        setAnchor(res.anchor);
+                      }}
+                      style={{ cursor: selectionMode === 'none' ? 'default' : 'pointer' }}
+                    >
+                      {renderDetail && (
+                        <td style={{ padding: `${rowPadY}px 6px`, textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            className="lg-grid-expand-btn lg-focusable"
+                            aria-label="展开详情"
+                            aria-expanded={exp}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedID(exp ? null : row.id);
+                            }}
+                            style={{
+                              color: exp ? colors.accent : 'var(--lg-fg-muted)',
+                            }}
+                          >
+                            <LGIcon
+                              name="chevronRight"
+                              size={13}
+                              style={{
+                                transform: exp ? 'rotate(90deg)' : 'rotate(0deg)',
+                                transition: instant ? 'none' : 'transform 200ms var(--lg-motion-ease)',
+                              }}
+                            />
+                          </button>
+                        </td>
+                      )}
+                      {columns.map((col) => (
+                        <td
+                          key={col.id}
+                          style={{
+                            padding: `${rowPadY}px 12px`,
+                            textAlign: col.align ?? 'left',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
                           }}
-                          style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--lg-fg-muted)', padding: 2 }}
                         >
-                          <LGIcon name={exp ? 'chevronDown' : 'chevronRight'} size={13} />
-                        </button>
-                      </td>
-                    )}
-                    {columns.map((col) => (
-                      <td
-                        key={col.id}
-                        style={{
-                          padding: `${rowPadY}px 12px`,
-                          textAlign: col.align ?? 'left',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {col.render(row)}
-                      </td>
-                    ))}
-                  </tr>
-                  {renderDetail && exp && (
-                    <tr style={{ background: 'color-mix(in srgb, var(--lg-selection-fill) 18%, transparent)' }}>
-                      <td colSpan={columns.length + 1} style={{ padding: '12px 16px' }}>
-                        {renderDetail(row)}
-                      </td>
+                          {col.render(row)}
+                        </td>
+                      ))}
                     </tr>
-                  )}
-                </React.Fragment>
-              );
-            })}
+                    {renderDetail && exp && (
+                      <tr style={{ background: 'color-mix(in srgb, var(--lg-selection-fill) 18%, transparent)' }}>
+                        <td colSpan={columns.length + 1} style={{ padding: '12px 16px' }}>
+                          {renderDetail(row)}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })
+            )}
           </tbody>
         </table>
       </div>

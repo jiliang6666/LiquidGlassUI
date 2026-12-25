@@ -10,6 +10,10 @@ public struct LGInteractionFeedback: ViewModifier {
     public var liftsOnHover: Bool
     /// Set `true` when an enclosing card owns lift and focus feedback to prevent double shadows/rings.
     public var parentHandlesFeedback: Bool
+    /// Set `false` when the control paints its own surface hover fill to avoid double-stacking washes.
+    public var showsHoverFill: Bool
+    /// Optional tint override applied to Liquid Glass focus rings and glow.
+    public var tint: Color?
 
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,7 +26,9 @@ public struct LGInteractionFeedback: ViewModifier {
         cornerRadius: CGFloat,
         lineWidth: CGFloat = 1,
         liftsOnHover: Bool = true,
-        parentHandlesFeedback: Bool = false
+        parentHandlesFeedback: Bool = false,
+        showsHoverFill: Bool = true,
+        tint: Color? = nil
     ) {
         self.role = role
         self.state = state
@@ -30,6 +36,8 @@ public struct LGInteractionFeedback: ViewModifier {
         self.lineWidth = lineWidth
         self.liftsOnHover = liftsOnHover
         self.parentHandlesFeedback = parentHandlesFeedback
+        self.showsHoverFill = showsHoverFill
+        self.tint = tint
     }
 
     private var shape: RoundedRectangle {
@@ -57,7 +65,7 @@ public struct LGInteractionFeedback: ViewModifier {
 
     @ViewBuilder
     private var hoverFill: some View {
-        if role.hoverFillOpacity > 0 {
+        if showsHoverFill && role.hoverFillOpacity > 0 {
             shape
                 .fill(theme.selectionFill.opacity(state.isHovered ? role.hoverFillOpacity : 0))
                 .allowsHitTesting(false)
@@ -85,41 +93,32 @@ public struct LGInteractionFeedback: ViewModifier {
     @ViewBuilder
     private var focusIndicator: some View {
         let shown = state.showsFocus
-        if !parentHandlesFeedback {
-            switch role {
-            case .tab:
+        if shown && !parentHandlesFeedback && !(role == .card && liftsOnHover) {
+            let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
+            if usesGlass && contrast != .increased {
+                let glowColor = tint ?? theme.accent
                 shape
-                    .fill(theme.focusRing.opacity(0.14))
-                    .opacity(shown ? 1 : 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            case .feature:
-                let usesGlass = theme.usesDynamicGlass(reduceTransparency: reduceTransparency)
-                let featureColor = usesGlass && contrast != .increased ? theme.accent : theme.focusRing
-                ZStack {
-                    shape.fill(featureColor.opacity(usesGlass ? 0.12 : 0.16))
-                    shape.strokeBorder(
-                        featureColor.opacity(contrast == .increased ? 1 : (usesGlass ? 0.28 : 0.55)),
-                        lineWidth: contrast == .increased ? max(lineWidth, 2.5) : (usesGlass ? max(0.65, lineWidth * 0.7) : lineWidth)
+                    .strokeBorder(
+                        glowColor.opacity(theme.isDark ? 0.52 : 0.38),
+                        lineWidth: max(1.0, lineWidth)
                     )
-                }
-                .opacity(shown ? 1 : 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            case .button, .row:
-                shape
-                    .fill(theme.focusRing.opacity(role.focusFillOpacity))
-                    .opacity(shown ? 1 : 0)
+                    .shadow(
+                        color: glowColor.opacity(theme.isDark ? 0.34 : 0.20),
+                        radius: 5,
+                        x: 0,
+                        y: 0
+                    )
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            case .card:
-                if !liftsOnHover {
-                    shape
-                        .fill(theme.focusRing.opacity(role.focusFillOpacity))
-                        .opacity(shown ? 1 : 0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+            } else {
+                let ringColor = contrast == .increased ? theme.focusRing : (tint ?? theme.focusRing)
+                shape
+                    .strokeBorder(
+                        ringColor,
+                        lineWidth: contrast == .increased ? max(lineWidth, 2.5) : max(lineWidth, 1.25)
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
     }

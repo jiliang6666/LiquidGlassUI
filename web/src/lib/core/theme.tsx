@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { clamp01, hexToRGBTriplet, parseHex } from './color.ts';
+import { ensureScrollActivityTracker } from './hooks.ts';
 import {
   LG_DEFAULT_PALETTE_ID,
   LG_PALETTES,
@@ -89,6 +90,7 @@ export interface LGThemeContextValue {
   setPreferences: React.Dispatch<React.SetStateAction<LGAppearancePreferences>>;
   updatePreferences: (patch: Partial<LGAppearancePreferences>) => void;
   setScopedOverride: (paletteID: string, mode: 'light' | 'dark', role: keyof LGColorMap, hex: string | null) => void;
+  clearScopedOverrides: (paletteID: string, mode: 'light' | 'dark') => void;
   resetPreferences: () => void;
   isDark: boolean;
   reduceMotion: boolean;
@@ -183,19 +185,52 @@ export function LGThemeProvider({
     [preferences.paletteID, isDark, preferences.colorSoftness, increaseContrast, preferences.overrides]
   );
 
-  // Persist user preferences safely
+  const persistTimerRef = useRef<number | undefined>(undefined);
+  const latestPrefsRef = useRef(preferences);
+  const persistDirtyRef = useRef(false);
+  latestPrefsRef.current = preferences;
+
+  // Debounce localStorage writes (200ms) so dragging appearance sliders never blocks main thread
   useEffect(() => {
     if (!persist || typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
-    } catch {
-      // Ignore storage quota errors
-    }
+    persistDirtyRef.current = true;
+    window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistDirtyRef.current = false;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPrefsRef.current));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(persistTimerRef.current);
+    };
   }, [preferences, persist]);
+
+  useEffect(() => {
+    if (!persist || typeof window === 'undefined') return;
+    const flush = () => {
+      if (!persistDirtyRef.current) return;
+      persistDirtyRef.current = false;
+      window.clearTimeout(persistTimerRef.current);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPrefsRef.current));
+      } catch {
+        // Ignore storage quota errors
+      }
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [persist]);
 
   // Track keyboard vs pointer modality directly on <html> attribute — zero React tree re-renders!
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    ensureScrollActivityTracker();
     const root = document.documentElement;
     root.setAttribute('data-lg-focus-visible', 'false');
     let current = false;
@@ -218,17 +253,26 @@ export function LGThemeProvider({
     };
   }, []);
 
-  // Sync design tokens and runtime appearance settings onto <html>
+  const appliedDomRef = useRef<{
+    mounted: boolean;
+    attrs: Record<string, string>;
+    vars: Record<string, string | null>;
+  }>({ mounted: false, attrs: {}, vars: {} });
+  const domSyncRafRef = useRef<number | null>(null);
+
+  // Sync design tokens and runtime appearance settings onto <html> with rAF coalescing & diffing
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    root.setAttribute('data-lg-theme', preferences.paletteID);
-    root.setAttribute('data-lg-mode', preferences.mode);
-    root.setAttribute('data-lg-resolved-mode', isDark ? 'dark' : 'light');
-    root.setAttribute('data-lg-glass', usesDynamicGlass ? 'true' : 'false');
-    root.setAttribute('data-lg-reduced-transparency', reduceTransparency ? 'true' : 'false');
-    root.setAttribute('data-lg-motion', reduceMotion ? 'instant' : config.motion);
-    root.setAttribute('data-lg-corners', config.corners);
+
+    const nextAttrs: Record<string, string> = {
+      'data-lg-theme': preferences.paletteID,
+      'data-lg-mode': preferences.mode,
+      'data-lg-resolved-mode': isDark ? 'dark' : 'light',
+      'data-lg-glass': usesDynamicGlass ? 'true' : 'false',
+      'data-lg-reduced-transparency': reduceTransparency ? 'true' : 'false',
+      'data-lg-motion': reduceMotion ? 'instant' : config.motion,
+      'data-lg-corners': config.corners,
+    };
 
     const roleVarMap: Record<keyof LGColorMap, string> = {
       windowBase: '--lg-window-base',
@@ -252,30 +296,65 @@ export function LGThemeProvider({
       danger: '--lg-danger',
     };
 
+    const nextVars: Record<string, string | null> = {};
     for (const [role, cssVar] of Object.entries(roleVarMap) as Array<[keyof LGColorMap, string]>) {
       const hex = colors[role];
-      root.style.setProperty(cssVar, hex);
-      root.style.setProperty(`${cssVar}-rgb`, hexToRGBTriplet(hex));
+      nextVars[cssVar] = hex;
+      nextVars[`${cssVar}-rgb`] = hexToRGBTriplet(hex);
     }
 
-    root.style.setProperty('--lg-bg-intensity', String(clamp01(preferences.backgroundIntensity)));
-    root.style.setProperty('--lg-bg-transparency', String(clamp01(preferences.backgroundTransparency)));
-    root.style.setProperty('--lg-card-transparency', String(clamp01(preferences.cardTransparency)));
-    root.style.setProperty('--lg-bg-glow', String(Math.min(1, Math.max(0.2, preferences.backgroundGlow))));
+    nextVars['--lg-bg-intensity'] = String(clamp01(preferences.backgroundIntensity));
+    nextVars['--lg-bg-transparency'] = String(clamp01(preferences.backgroundTransparency));
+    nextVars['--lg-card-transparency'] = String(clamp01(preferences.cardTransparency));
+    nextVars['--lg-bg-glow'] = String(Math.min(1, Math.max(0.2, preferences.backgroundGlow)));
 
     const effectiveRadiusScale =
       config.corners === 'sharp' ? 0.25 * config.radiusScale : config.corners === 'pill' ? 1.35 * config.radiusScale : config.radiusScale;
-    root.style.setProperty('--lg-radius-scale', String(effectiveRadiusScale));
-    root.style.setProperty('--lg-space-scale', String(config.spaceScale));
-    root.style.setProperty('--lg-font-scale', String(config.fontScale));
-    root.style.setProperty('--lg-border-scale', String(config.borderWidthScale));
-    root.style.setProperty('--lg-shadow-scale', String(config.shadowIntensity));
-    root.style.setProperty('--lg-font-family', fontFamilyForDesign(config.fontDesign));
-    if (config.customCardRadius !== null) {
-      root.style.setProperty('--lg-effective-card-radius', `${config.customCardRadius}px`);
-    } else {
-      root.style.removeProperty('--lg-effective-card-radius');
+    nextVars['--lg-radius-scale'] = String(effectiveRadiusScale);
+    nextVars['--lg-space-scale'] = String(config.spaceScale);
+    nextVars['--lg-font-scale'] = String(config.fontScale);
+    nextVars['--lg-border-scale'] = String(config.borderWidthScale);
+    nextVars['--lg-shadow-scale'] = String(config.shadowIntensity);
+    nextVars['--lg-font-family'] = fontFamilyForDesign(config.fontDesign);
+    nextVars['--lg-effective-card-radius'] = config.customCardRadius !== null ? `${config.customCardRadius}px` : null;
+
+    const applyDiff = () => {
+      const root = document.documentElement;
+      const cache = appliedDomRef.current;
+      for (const [attr, val] of Object.entries(nextAttrs)) {
+        if (cache.attrs[attr] !== val) {
+          root.setAttribute(attr, val);
+          cache.attrs[attr] = val;
+        }
+      }
+      for (const [prop, val] of Object.entries(nextVars)) {
+        if (cache.vars[prop] !== val) {
+          if (val === null) root.style.removeProperty(prop);
+          else root.style.setProperty(prop, val);
+          cache.vars[prop] = val;
+        }
+      }
+      cache.mounted = true;
+    };
+
+    if (!appliedDomRef.current.mounted || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      applyDiff();
+      return;
     }
+
+    if (domSyncRafRef.current !== null) {
+      window.cancelAnimationFrame(domSyncRafRef.current);
+    }
+    domSyncRafRef.current = window.requestAnimationFrame(() => {
+      domSyncRafRef.current = null;
+      applyDiff();
+    });
+    return () => {
+      if (domSyncRafRef.current !== null) {
+        window.cancelAnimationFrame(domSyncRafRef.current);
+        domSyncRafRef.current = null;
+      }
+    };
   }, [preferences, isDark, usesDynamicGlass, reduceTransparency, reduceMotion, colors, config]);
 
   const updatePreferences = useCallback((patch: Partial<LGAppearancePreferences>) => {
@@ -299,6 +378,22 @@ export function LGThemeProvider({
     []
   );
 
+  const clearScopedOverrides = useCallback((paletteID: string, mode: 'light' | 'dark') => {
+    setPreferences((prev) => {
+      const existing = prev.overrides[paletteID];
+      if (!existing || !existing[mode] || Object.keys(existing[mode]!).length === 0) return prev;
+      const nextPal = { ...existing };
+      delete nextPal[mode];
+      const nextOverrides = { ...prev.overrides };
+      if (!nextPal.light && !nextPal.dark) {
+        delete nextOverrides[paletteID];
+      } else {
+        nextOverrides[paletteID] = nextPal;
+      }
+      return { ...prev, overrides: nextOverrides };
+    });
+  }, []);
+
   const resetPreferences = useCallback(() => {
     setPreferences(LG_DEFAULT_PREFERENCES);
     setConfig(LG_DEFAULT_CONFIG);
@@ -315,6 +410,7 @@ export function LGThemeProvider({
       setPreferences,
       updatePreferences,
       setScopedOverride,
+      clearScopedOverrides,
       resetPreferences,
       isDark,
       reduceMotion,
@@ -333,6 +429,7 @@ export function LGThemeProvider({
       preferences,
       updatePreferences,
       setScopedOverride,
+      clearScopedOverrides,
       resetPreferences,
       isDark,
       reduceMotion,

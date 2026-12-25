@@ -99,35 +99,41 @@ public struct LGDataTable<Row: Identifiable>: View where Row.ID: Hashable {
                         .frame(maxWidth: .infinity, minHeight: 96)
                         .padding(.vertical, LG.Space.lg)
                     } else {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                            let selected = selection.contains(row.id)
-                            HStack(spacing: LG.Space.sm) {
-                                if showsSelection {
-                                    LGCheckboxTrack(isOn: selected)
-                                        .frame(width: 24)
-                                        .onTapGesture {
-                                            if selected { selection.remove(row.id) } else { selection.insert(row.id) }
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                                let selected = selection.contains(row.id)
+                                LGDataTableHoverRow(
+                                    isSelected: selected,
+                                    striped: striped,
+                                    index: idx,
+                                    showsSelection: showsSelection,
+                                    onToggleSelect: {
+                                        if selected {
+                                            selection.remove(row.id)
+                                        } else {
+                                            selection.insert(row.id)
                                         }
+                                    }
+                                ) {
+                                    HStack(spacing: LG.Space.sm) {
+                                        if showsSelection {
+                                            LGCheckboxTrack(isOn: selected)
+                                                .frame(width: 24)
+                                        }
+                                        ForEach(columns) { col in
+                                            col.cell(row)
+                                                .frame(
+                                                    minWidth: col.width,
+                                                    idealWidth: col.width,
+                                                    maxWidth: col.width ?? .infinity,
+                                                    alignment: col.alignment
+                                                )
+                                        }
+                                    }
                                 }
-                                ForEach(columns) { col in
-                                    col.cell(row)
-                                        .frame(
-                                            minWidth: col.width,
-                                            idealWidth: col.width,
-                                            maxWidth: col.width ?? .infinity,
-                                            alignment: col.alignment
-                                        )
+                                if idx < rows.count - 1 {
+                                    LGRowDivider()
                                 }
-                            }
-                            .padding(.horizontal, LG.Space.md)
-                            .padding(.vertical, LG.Space.sm)
-                            .background(
-                                selected
-                                    ? theme.selectionFill
-                                    : (striped && idx % 2 == 1 ? Color.primary.opacity(0.025) : Color.clear)
-                            )
-                            if idx < rows.count - 1 {
-                                LGRowDivider()
                             }
                         }
                     }
@@ -162,6 +168,72 @@ public struct LGDataTable<Row: Identifiable>: View where Row.ID: Hashable {
                 sortColumnID = col.id
                 sortAscending = true
             }
+        }
+    }
+}
+
+private struct LGDataTableHoverRow<Content: View>: View {
+    let isSelected: Bool
+    let striped: Bool
+    let index: Int
+    let showsSelection: Bool
+    let onToggleSelect: () -> Void
+    let content: Content
+
+    @State private var isHovered = false
+    @Environment(\.lgThemeTokens) private var theme
+    @Environment(\.lgComponentConfig) private var config
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(
+        isSelected: Bool,
+        striped: Bool,
+        index: Int,
+        showsSelection: Bool,
+        onToggleSelect: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.isSelected = isSelected
+        self.striped = striped
+        self.index = index
+        self.showsSelection = showsSelection
+        self.onToggleSelect = onToggleSelect
+        self.content = content()
+    }
+
+    private var backgroundColor: Color {
+        if isSelected {
+            return theme.selectionFill
+        }
+        if isHovered {
+            return theme.selectionFill.opacity(0.55)
+        }
+        if striped && index % 2 == 1 {
+            return Color.primary.opacity(0.025)
+        }
+        return Color.clear
+    }
+
+    var body: some View {
+        let rowView = content
+            .padding(.horizontal, LG.Space.md)
+            .padding(.vertical, LG.Space.sm)
+            .contentShape(Rectangle())
+            .background(backgroundColor)
+            .animation(reduceMotion || config.motion == .instant ? nil : LGMotion.easeOut(0.12), value: isHovered)
+            .onHover { next in
+                if next {
+                    guard !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                    if !isHovered { isHovered = true }
+                } else if isHovered {
+                    isHovered = false
+                }
+            }
+
+        if showsSelection {
+            rowView.onTapGesture(perform: onToggleSelect)
+        } else {
+            rowView
         }
     }
 }

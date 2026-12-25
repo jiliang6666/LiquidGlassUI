@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { prominentFallbackForeground } from '../core/color.ts';
 import { LGIcon } from '../core/icons.tsx';
 import {
   findPalette,
+  LG_CORE_ROLE_KEYS,
   LG_PALETTE_GROUPS,
+  LG_ROLE_GROUPS,
   LG_ROLE_METADATA,
+  type LGPaletteDefinition,
   type LGThemeRole,
 } from '../core/palettes.ts';
 import { useLGTheme } from '../core/theme.tsx';
@@ -14,6 +17,19 @@ import { LGButton } from '../controls/Buttons.tsx';
 import { LGSegmentedControl, LGSwitch } from '../controls/Toggles.tsx';
 import { LGGlassSlider } from '../controls/SlidersAndPickers.tsx';
 import { LGSectionHeader } from '../data/Display.tsx';
+
+const ROLE_META_MAP: Record<LGThemeRole, { key: LGThemeRole; label: string; scope: string }> = Object.fromEntries(
+  LG_ROLE_METADATA.map((item) => [item.key, item])
+) as Record<LGThemeRole, { key: LGThemeRole; label: string; scope: string }>;
+
+const CORE_ROLE_DISPLAY_LABELS: Partial<Record<LGThemeRole, string>> = {
+  accent: '主强调',
+  pigmentPrimary: '主光晕',
+  pigmentSecondary: '次光晕',
+  windowBase: '画布底色',
+  cardTint: '卡片基底',
+  highlight: '高光点缀',
+};
 
 export function LGSettingsSectionCard({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   const { usesDynamicGlass } = useLGTheme();
@@ -71,29 +87,41 @@ export function LGSettingsToggleRow({
 export function LGSettingsCollapsibleSection({
   title,
   subtitle,
+  badge,
   defaultOpen = false,
   children,
 }: {
   title: string;
   subtitle?: string;
+  badge?: React.ReactNode;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <LGSubtleFill radius={12} padding={0}>
+    <LGSubtleFill radius={12} padding={0} style={{ overflow: 'hidden' }}>
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}
+        className="lg-disclosure-btn lg-focusable"
       >
-        <div>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{title}</div>
-          {subtitle && <div className="lg-text-caption lg-muted">{subtitle}</div>}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="lg-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{title}</span>
+            {badge}
+          </div>
+          {subtitle && <div className="lg-text-caption lg-muted" style={{ marginTop: 1 }}>{subtitle}</div>}
         </div>
-        <LGIcon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        <span className="lg-chevron-rot" data-open={open ? 'true' : 'false'}>
+          <LGIcon name="chevronRight" size={14} />
+        </span>
       </button>
-      {open && <div style={{ padding: '0 14px 12px' }}>{children}</div>}
+      <div className="lg-collapsible-body" data-open={open ? 'true' : 'false'} aria-hidden={!open}>
+        <div className="lg-collapsible-inner">
+          <div style={{ padding: '4px 14px 14px' }}>{children}</div>
+        </div>
+      </div>
     </LGSubtleFill>
   );
 }
@@ -109,19 +137,185 @@ export function LGSettingsStatusLine({ text, tone = 'info' }: { text: string; to
   );
 }
 
+const LGPaletteCard = React.memo(function LGPaletteCard({
+  palette,
+  selected,
+  isDark,
+  usesDynamicGlass,
+  onSelect,
+}: {
+  palette: LGPaletteDefinition;
+  selected: boolean;
+  isDark: boolean;
+  usesDynamicGlass: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const map = isDark ? palette.dark : palette.light;
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(palette.id)}
+      className="lg-palette-card lg-focusable"
+      aria-pressed={selected}
+      style={{
+        border: selected
+          ? (usesDynamicGlass
+              ? `1px solid color-mix(in srgb, ${map.accent} 52%, rgba(255,255,255,0.55))`
+              : `1.5px solid ${map.accent}`)
+          : (usesDynamicGlass
+              ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.64)'}`
+              : '0.65px solid color-mix(in srgb, var(--lg-border) 72%, transparent)'),
+        background: `linear-gradient(135deg, color-mix(in srgb, ${map.windowBase} 82%, transparent), color-mix(in srgb, ${map.cardTint} 82%, transparent))`,
+        boxShadow: selected
+          ? `0 0 0 2px color-mix(in srgb, ${map.accent} 18%, transparent), 0 6px 18px color-mix(in srgb, ${map.accent} 22%, transparent)`
+          : '0 2px 6px rgba(0,0,0,0.06)',
+        ...({ '--lg-card-accent': map.accent } as React.CSSProperties),
+      }}
+    >
+      <div
+        style={{
+          height: 44,
+          borderRadius: 9,
+          marginBottom: 8,
+          background: `radial-gradient(circle at 18% 25%, ${map.pigmentPrimary}, transparent 68%), radial-gradient(circle at 86% 72%, ${map.pigmentSecondary}, transparent 66%), ${map.windowBase}`,
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        {selected && (
+          <span
+            style={{
+              position: 'absolute',
+              right: 6,
+              top: 6,
+              width: 18,
+              height: 18,
+              borderRadius: '50%',
+              background: map.accent,
+              color: '#FFF',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <LGIcon name="check" size={11} strokeWidth={2.8} />
+          </span>
+        )}
+      </div>
+      <div style={{ fontSize: 12.5, fontWeight: 650, color: isDark ? '#F3F1EB' : '#243041' }}>{palette.name}</div>
+      <div style={{ fontSize: 10.5, color: isDark ? 'rgba(243,241,235,0.68)' : 'rgba(36,48,65,0.62)', marginBottom: 8 }}>
+        {palette.subtitle}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {LG_CORE_ROLE_KEYS.map((roleKey) => {
+          const meta = ROLE_META_MAP[roleKey];
+          const label = CORE_ROLE_DISPLAY_LABELS[roleKey] ?? meta.label;
+          return (
+            <LGTooltip key={roleKey} text={`${label}（${map[roleKey]}）：${meta.scope}`} edge="top">
+              <span
+                style={{
+                  width: 11,
+                  height: 11,
+                  borderRadius: '50%',
+                  background: map[roleKey],
+                  border: isDark ? '0.8px solid rgba(255,255,255,0.34)' : '0.8px solid rgba(0,0,0,0.14)',
+                  boxShadow: 'inset 0 0.5px 0 rgba(255,255,255,0.45)',
+                  display: 'inline-block',
+                  flexShrink: 0,
+                }}
+              />
+            </LGTooltip>
+          );
+        })}
+      </div>
+    </button>
+  );
+});
+
 export function LGAppearanceSettingsPanel() {
   const {
     preferences,
     updatePreferences,
     setScopedOverride,
+    clearScopedOverrides,
     isDark,
     usesDynamicGlass,
     colors,
     reduceTransparency,
   } = useLGTheme();
+  const [showAllRoles, setShowAllRoles] = useState(false);
   const modeKey: 'light' | 'dark' = isDark ? 'dark' : 'light';
   const activePalette = findPalette(preferences.paletteID);
   const modeOverrides = preferences.overrides[activePalette.id]?.[modeKey] ?? {};
+  const overrideCount = Object.keys(modeOverrides).length;
+
+  const handleSelectPalette = useCallback(
+    (id: string) => updatePreferences({ paletteID: id }),
+    [updatePreferences]
+  );
+
+  const groupedPalettes = useMemo(
+    () =>
+      LG_PALETTE_GROUPS.map((group) => ({
+        ...group,
+        palettes: group.ids.map((id) => findPalette(id)),
+      })),
+    []
+  );
+
+  const renderRoleSwatch = (roleKey: LGThemeRole, useCoreLabel = false) => {
+    const meta = ROLE_META_MAP[roleKey];
+    const displayLabel = useCoreLabel ? (CORE_ROLE_DISPLAY_LABELS[roleKey] ?? meta.label) : meta.label;
+    const overrideHex = modeOverrides[roleKey];
+    const current = overrideHex ?? colors[roleKey];
+    return (
+      <div
+        key={roleKey}
+        className="lg-row lg-interactive-row"
+        style={{
+          gap: 8,
+          justifyContent: 'space-between',
+          padding: '6px 8px',
+          borderRadius: 9,
+          background: overrideHex
+            ? 'color-mix(in srgb, var(--lg-accent) 10%, rgba(var(--lg-window-base-rgb), 0.36))'
+            : 'rgba(var(--lg-window-base-rgb), 0.32)',
+          border: overrideHex
+            ? '0.65px solid color-mix(in srgb, var(--lg-accent) 34%, transparent)'
+            : '0.65px solid color-mix(in srgb, var(--lg-border) 42%, transparent)',
+        }}
+      >
+        <LGTooltip text={meta.scope} edge="top">
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 550 }}>{displayLabel}</div>
+            <div className="lg-text-code lg-subtle" style={{ fontSize: 10.5 }}>{current}</div>
+          </div>
+        </LGTooltip>
+        <div className="lg-row" style={{ gap: 4 }}>
+          <input
+            type="color"
+            aria-label={`选择 ${displayLabel} 颜色`}
+            value={current}
+            onChange={(e) => setScopedOverride(activePalette.id, modeKey, roleKey, e.target.value.toUpperCase())}
+            className="lg-focusable"
+            style={{ width: 24, height: 24, padding: 0, border: 'none', borderRadius: 6, cursor: 'pointer', background: 'transparent' }}
+          />
+          {overrideHex && (
+            <button
+              type="button"
+              onClick={() => setScopedOverride(activePalette.id, modeKey, roleKey, null)}
+              className="lg-icon-btn lg-focusable"
+              style={{ width: 20, height: 20, borderRadius: 999, fontSize: 11 }}
+              aria-label={`还原 ${displayLabel}`}
+              title="还原"
+            >
+              ↺
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -167,98 +361,25 @@ export function LGAppearanceSettingsPanel() {
 
       {/* 14 Palette Groups */}
       <LGSettingsSectionCard>
-        <LGSectionHeader title="组合色系（内置 14 套）" subtitle="悬停底部色点可查看每个颜色作用于哪个模块" icon="paintpalette" />
+        <LGSectionHeader title="组合色系（内置 14 套）" subtitle="悬停底部 6 个核心色点可查看对应的模块作用范围" icon="paintpalette" />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {LG_PALETTE_GROUPS.map((group) => (
+          {groupedPalettes.map((group) => (
             <div key={group.title}>
               <div className="lg-row" style={{ gap: 8, marginBottom: 8 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 650 }}>{group.title}</span>
                 <span className="lg-text-caption lg-subtle">{group.subtitle}</span>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))', gap: 10 }}>
-                {group.ids.map((id) => {
-                  const pal = findPalette(id);
-                  const selected = preferences.paletteID === pal.id;
-                  const map = isDark ? pal.dark : pal.light;
-                  return (
-                    <button
-                      key={pal.id}
-                      type="button"
-                      onClick={() => updatePreferences({ paletteID: pal.id })}
-                      className="lg-focusable"
-                      style={{
-                        border: selected
-                          ? (usesDynamicGlass
-                              ? `1px solid color-mix(in srgb, ${map.accent} 52%, rgba(255,255,255,0.55))`
-                              : `1.5px solid ${map.accent}`)
-                          : (usesDynamicGlass
-                              ? `0.65px solid ${isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.64)'}`
-                              : '0.65px solid color-mix(in srgb, var(--lg-border) 72%, transparent)'),
-                        borderRadius: 14,
-                        padding: 10,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        background: `linear-gradient(135deg, color-mix(in srgb, ${map.windowBase} 82%, transparent), color-mix(in srgb, ${map.cardTint} 82%, transparent))`,
-                        boxShadow: selected
-                          ? `0 0 0 2px color-mix(in srgb, ${map.accent} 18%, transparent), 0 6px 18px color-mix(in srgb, ${map.accent} 22%, transparent)`
-                          : '0 2px 6px rgba(0,0,0,0.06)',
-                        transition: 'transform 140ms ease, box-shadow 140ms ease',
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: 44,
-                          borderRadius: 9,
-                          marginBottom: 8,
-                          background: `radial-gradient(circle at 18% 25%, ${map.pigmentPrimary}, transparent 68%), radial-gradient(circle at 86% 72%, ${map.pigmentSecondary}, transparent 66%), ${map.windowBase}`,
-                          position: 'relative',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {selected && (
-                          <span
-                            style={{
-                              position: 'absolute',
-                              right: 6,
-                              top: 6,
-                              width: 18,
-                              height: 18,
-                              borderRadius: '50%',
-                              background: map.accent,
-                              color: '#FFF',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <LGIcon name="check" size={11} strokeWidth={2.8} />
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ fontSize: 12.5, fontWeight: 650, color: isDark ? '#F3F1EB' : '#243041' }}>{pal.name}</div>
-                      <div style={{ fontSize: 10.5, color: isDark ? 'rgba(243,241,235,0.68)' : 'rgba(36,48,65,0.62)', marginBottom: 7 }}>
-                        {pal.subtitle}
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'nowrap', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
-                        {LG_ROLE_METADATA.map((role) => (
-                          <LGTooltip key={role.key} text={`${role.label}（${map[role.key]}）：${role.scope}`} edge="top">
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: '50%',
-                                background: map[role.key],
-                                border: '0.5px solid rgba(255,255,255,0.45)',
-                                display: 'inline-block',
-                                flexShrink: 0,
-                              }}
-                            />
-                          </LGTooltip>
-                        ))}
-                      </div>
-                    </button>
-                  );
-                })}
+                {group.palettes.map((pal) => (
+                  <LGPaletteCard
+                    key={pal.id}
+                    palette={pal}
+                    selected={preferences.paletteID === pal.id}
+                    isDark={isDark}
+                    usesDynamicGlass={usesDynamicGlass}
+                    onSelect={handleSelectPalette}
+                  />
+                ))}
               </div>
             </div>
           ))}
@@ -302,41 +423,63 @@ export function LGAppearanceSettingsPanel() {
       <LGSettingsSectionCard>
         <LGSettingsCollapsibleSection
           title={`高级调色（仅作用于「${activePalette.name} · ${isDark ? '深色' : '浅色'}」）`}
-          subtitle="覆盖任意 19 个语义角色，并自动校验 WCAG 对比度"
+          subtitle="默认展示 6 个核心角色，可按需展开全部 19 个细分角色，并仅对覆盖项自动校验 WCAG 对比度"
+          badge={
+            overrideCount > 0 ? (
+              <span
+                className="lg-chip lg-tabular"
+                style={{
+                  padding: '1px 8px',
+                  fontSize: 11,
+                  color: colors.accent,
+                  background: `color-mix(in srgb, ${colors.accent} 16%, transparent)`,
+                  border: `0.6px solid color-mix(in srgb, ${colors.accent} 34%, transparent)`,
+                }}
+              >
+                已自定义 {overrideCount} 项
+              </span>
+            ) : undefined
+          }
         >
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
-            {LG_ROLE_METADATA.map((role) => {
-              const overrideHex = modeOverrides[role.key as LGThemeRole];
-              const current = overrideHex ?? colors[role.key];
-              return (
-                <div key={role.key} className="lg-row" style={{ gap: 8, justifyContent: 'space-between', padding: '4px 6px', borderRadius: 8, background: 'rgba(var(--lg-window-base-rgb), 0.32)' }}>
-                  <LGTooltip text={role.scope} edge="top">
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 550 }}>{role.label}</div>
-                      <div className="lg-text-code lg-subtle" style={{ fontSize: 10.5 }}>{current}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="lg-row-wrap" style={{ justifyContent: 'space-between', gap: 8 }}>
+              <LGButton
+                size="small"
+                kind="bordered"
+                trailingIcon={showAllRoles ? 'chevronUp' : 'chevronDown'}
+                onClick={() => setShowAllRoles((s) => !s)}
+              >
+                {showAllRoles ? '收起细分角色（仅看 6 项核心）' : '展开全部细分角色（19 项）'}
+              </LGButton>
+              <LGButton
+                size="small"
+                kind="plain"
+                leadingIcon="refresh"
+                disabled={overrideCount === 0}
+                onClick={() => clearScopedOverrides(activePalette.id, modeKey)}
+              >
+                恢复当前色系默认
+              </LGButton>
+            </div>
+
+            {!showAllRoles ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
+                {LG_CORE_ROLE_KEYS.map((roleKey) => renderRoleSwatch(roleKey, true))}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {LG_ROLE_GROUPS.map((group) => (
+                  <div key={group.title}>
+                    <div className="lg-text-caption lg-muted" style={{ fontWeight: 650, marginBottom: 6 }}>
+                      {group.title}
                     </div>
-                  </LGTooltip>
-                  <div className="lg-row" style={{ gap: 4 }}>
-                    <input
-                      type="color"
-                      value={current}
-                      onChange={(e) => setScopedOverride(activePalette.id, modeKey, role.key, e.target.value.toUpperCase())}
-                      style={{ width: 24, height: 24, padding: 0, border: 'none', borderRadius: 6, cursor: 'pointer', background: 'transparent' }}
-                    />
-                    {overrideHex && (
-                      <button
-                        type="button"
-                        onClick={() => setScopedOverride(activePalette.id, modeKey, role.key, null)}
-                        style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 11, color: 'var(--lg-fg-muted)' }}
-                        title="还原"
-                      >
-                        ↺
-                      </button>
-                    )}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
+                      {group.keys.map((roleKey) => renderRoleSwatch(roleKey, false))}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                ))}
+              </div>
+            )}
           </div>
         </LGSettingsCollapsibleSection>
       </LGSettingsSectionCard>

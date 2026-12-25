@@ -162,6 +162,8 @@ public struct LGToolbarButton: View {
                 interaction: .button,
                 selected: isActive,
                 liftsOnHover: false,
+                tint: tint,
+                showsHoverFill: false,
                 action: action
             ) { hovered in
                 Group {
@@ -184,7 +186,7 @@ public struct LGToolbarButton: View {
                     if isActive {
                         Capsule().fill((tint ?? theme.accent).opacity(scheme == .dark ? 0.24 : 0.15))
                     } else if hovered {
-                        Capsule().fill(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.06))
+                        Capsule().fill(theme.selectionFill.opacity(0.58))
                     }
                 }
                 .contentShape(Capsule())
@@ -202,15 +204,22 @@ private struct LGScrollEdgeFadeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let clampedLength = max(0, length)
-        if clampedLength == 0 || edges.isEmpty {
+        let hasVertical = edges.contains(.top) || edges.contains(.bottom)
+        let hasHorizontal = edges.contains(.leading) || edges.contains(.trailing)
+        if clampedLength == 0 || (!hasVertical && !hasHorizontal) {
             content
         } else {
             content
                 .mask {
                     GeometryReader { proxy in
-                        let vMask = verticalMask(height: max(1, proxy.size.height), fade: clampedLength)
-                        let hMask = horizontalMask(width: max(1, proxy.size.width), fade: clampedLength)
-                        vMask.mask(hMask)
+                        if hasVertical && hasHorizontal {
+                            verticalMask(height: max(1, proxy.size.height), fade: clampedLength)
+                                .mask(horizontalMask(width: max(1, proxy.size.width), fade: clampedLength))
+                        } else if hasVertical {
+                            verticalMask(height: max(1, proxy.size.height), fade: clampedLength)
+                        } else {
+                            horizontalMask(width: max(1, proxy.size.width), fade: clampedLength)
+                        }
                     }
                 }
         }
@@ -428,6 +437,9 @@ public struct LGDock: View {
                 interaction: .button,
                 selected: item.isActive,
                 liftsOnHover: false,
+                tint: resolvedTint,
+                scalesCornerRadius: false,
+                showsHoverFill: false,
                 action: {
                     triggerBounce(id: item.id)
                     item.action?()
@@ -460,10 +472,10 @@ public struct LGDock: View {
                 }
                 .frame(width: iconSize, height: iconSize)
                 .lgBadge(count: item.badgeCount, tint: theme.danger)
-                .scaleEffect(scale, anchor: .bottom)
-                .offset(y: offsetY)
                 .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             }
+            .scaleEffect(scale, anchor: .bottom)
+            .offset(y: offsetY)
             .onHover { hovering in
                 hoveredID = hovering ? item.id : (hoveredID == item.id ? nil : hoveredID)
             }

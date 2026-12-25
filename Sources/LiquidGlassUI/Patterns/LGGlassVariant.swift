@@ -133,6 +133,7 @@ private struct LGGlassSurfaceModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.lgThemeTokens) private var theme
     @Environment(\.lgComponentConfig) private var config
+    @Environment(\.lgOverrides) private var overrides
     @Environment(\.lgTintedBudget) private var injectedBudget
 
     @State private var budgetToken = UUID()
@@ -141,7 +142,8 @@ private struct LGGlassSurfaceModifier: ViewModifier {
     @GestureState private var gesturePressed = false
 
     private var effectiveRadius: CGFloat {
-        config.scaledRadius(cornerRadius)
+        if cornerRadius >= 900 { return cornerRadius }
+        return overrides.resolvedCornerRadius(base: cornerRadius, config: config)
     }
 
     private var shape: RoundedRectangle {
@@ -327,16 +329,22 @@ private struct LGGlassInteractiveTracker: ViewModifier {
     var gesturePressed: GestureState<Bool>
 
     func body(content: Content) -> some View {
+        let isInteractive = interactive
         content
             .onHover { hovering in
-                let next = interactive && hovering
-                if isHovered != next { isHovered = next }
+                if hovering {
+                    guard isInteractive, !LGFocusVisibilityModel.shared.pointerScrolling else { return }
+                    if !isHovered { isHovered = true }
+                } else if isHovered {
+                    isHovered = false
+                }
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .updating(gesturePressed) { _, state, _ in
-                        if interactive && !state {
-                            state = true
+                LongPressGesture(minimumDuration: 60, maximumDistance: 8)
+                    .updating(gesturePressed) { current, state, _ in
+                        let allowPress = isInteractive && MainActor.assumeIsolated { !LGFocusVisibilityModel.shared.pointerScrolling }
+                        if allowPress {
+                            state = current
                         }
                     },
                 including: interactive ? .all : .none

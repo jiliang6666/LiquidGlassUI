@@ -12,7 +12,7 @@ private struct KitEmployeeRow: Identifiable, Sendable {
     let notes: String
 }
 
-// MARK: - 1. 布局原语与响应式三栏应用壳（嵌入「总览与排版」）
+// MARK: - 1. 布局原语与响应式三栏应用壳（嵌入「总览与快速上手」）
 
 public struct GalleryLayoutShellDemo: View {
     @State private var shellSidebarOpen = true
@@ -21,14 +21,16 @@ public struct GalleryLayoutShellDemo: View {
     public init() {}
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: LG.Space.md) {
-            HStack {
-                LGSectionHeader(title: "布局原语与响应式三栏应用壳", systemImage: "sidebar.squares.left")
-                Spacer()
+        GalleryDemoCard(
+            title: "响应式三栏应用壳",
+            api: "LGAppShell · LGSimpleGrid",
+            subtitle: "导航栏、内容画布与检查器自动响应断点折叠，适用于工作台与后台应用。"
+        ) {
+            HStack(spacing: LG.Space.xs) {
                 LGToggleButton(isOn: $shellSidebarOpen, title: "左侧栏", systemImage: "sidebar.leading", controlSize: .small)
                 LGToggleButton(isOn: $shellInspectorOpen, title: "右侧检查器", systemImage: "sidebar.trailing", controlSize: .small)
             }
-
+        } content: {
             LGAppShell(
                 isSidebarPresented: $shellSidebarOpen,
                 isInspectorPresented: $shellInspectorOpen,
@@ -62,14 +64,14 @@ public struct GalleryLayoutShellDemo: View {
                 }
                 .padding(LG.Space.md)
             }
-            .frame(height: 210)
+            .frame(height: 205)
             .clipShape(RoundedRectangle(cornerRadius: LG.Radius.md, style: .continuous))
-            .lgCard(radius: LG.Radius.md)
+            .lgPanelGlass(radius: LG.Radius.md)
         }
     }
 }
 
-// MARK: - 2. 进阶选择、双月区间与分段时钟控件（嵌入「表单组件」）
+// MARK: - 2. 进阶选择、双月区间与分段时钟控件（供「表单组件」复用）
 
 public struct GalleryKitFormsDemo: View {
     @State private var viewMode: String = "board"
@@ -97,9 +99,11 @@ public struct GalleryKitFormsDemo: View {
     public init() {}
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: LG.Space.md) {
-            LGSectionHeader(title: "分段切换、多选下拉、双月日期区间与分段时钟", systemImage: "calendar.badge.clock")
-
+        GalleryDemoCard(
+            title: "分段切换、多选下拉、双月区间与时钟",
+            api: "LGSegmentedControl · LGMultiSelect · LGDateRangePicker · LGTimeInput",
+            subtitle: "适合视图切换、标签筛选、报表周期选择以及精确时间录入。"
+        ) {
             LGSimpleGrid(minItemWidth: 280, spacing: .md) {
                 VStack(alignment: .leading, spacing: LG.Space.sm) {
                     LGText("泛型分段控件与切换按钮组", style: .callout)
@@ -135,7 +139,7 @@ public struct GalleryKitFormsDemo: View {
                     }
                 }
                 .padding(LG.Space.md)
-                .lgCard(radius: LG.Radius.md)
+                .lgSubtleFill(radius: LG.Radius.md)
 
                 VStack(alignment: .leading, spacing: LG.Space.sm) {
                     LGText("搜索多选、双月日期区间与分段时钟", style: .callout)
@@ -151,7 +155,7 @@ public struct GalleryKitFormsDemo: View {
                     }
                 }
                 .padding(LG.Space.md)
-                .lgCard(radius: LG.Radius.md)
+                .lgSubtleFill(radius: LG.Radius.md)
             }
         }
     }
@@ -161,6 +165,7 @@ public struct GalleryKitFormsDemo: View {
 
 public struct GalleryKitDataDemo: View {
     @State private var revenueValue: Double = 128_450.50
+    @State private var revenueSparkline: [Double] = [94, 102, 108, 114, 121, 128]
     @State private var gaugeLoad: Double = 68
     @State private var moveRing: Double = 1.32
     @State private var focusRing: Double = 0.84
@@ -197,31 +202,33 @@ public struct GalleryKitDataDemo: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: LG.Space.lg) {
-            VStack(alignment: .leading, spacing: LG.Space.md) {
-                HStack {
-                    LGSectionHeader(title: "滚动指标、仪表盘、活动圆环与头像堆叠", systemImage: "gauge.with.dots.needle.67percent")
-                    Spacer()
-                    LGPillButton("随机刷新数值", systemImage: "arrow.triangle.2.circlepath", tone: .accent) {
-                        revenueValue += Double.random(in: -3500...7800)
-                        gaugeLoad = Double.random(in: 12...96)
-                        moveRing = Double.random(in: 0.45...1.65)
-                        focusRing = Double.random(in: 0.30...1.25)
-                        standRing = Double.random(in: 0.25...1.05)
-                        unreadCount = unreadCount > 99 ? 8 : 128
-                    }
+            GalleryDemoCard(
+                title: "滚动指标、仪表盘、活动圆环与头像堆叠",
+                api: "LGStatisticCard · LGGauge · LGActivityRings · LGAvatarGroup",
+                subtitle: "点击「随机刷新数值」体验等宽数字滚动、角渐变仪表弹性扫动与超额圆环动画。"
+            ) {
+                LGPillButton("随机刷新数值", systemImage: "arrow.triangle.2.circlepath", tone: .accent) {
+                    revenueValue = max(48_000, revenueValue + Double.random(in: -3500...7800))
+                    revenueSparkline = Array(revenueSparkline.dropFirst()) + [revenueValue / 1000]
+                    gaugeLoad = Double.random(in: 14...96)
+                    moveRing = Double.random(in: 0.45...1.65)
+                    focusRing = Double.random(in: 0.30...1.25)
+                    standRing = Double.random(in: 0.25...1.05)
+                    unreadCount = unreadCount > 99 ? 8 : 128
                 }
-
-                LGSimpleGrid(minItemWidth: 230, spacing: .md) {
+            } content: {
+                LGSimpleGrid(minItemWidth: 320, spacing: .md) {
                     LGStatisticCard(
                         label: "月度经常性收入",
                         value: revenueValue,
                         precision: 2,
                         prefix: "¥",
                         trend: .up(12.8),
-                        caption: "等宽数字平滑滚动过渡",
-                        systemImage: "chart.line.uptrend.xyaxis"
+                        caption: "默认启用光学玻璃与迷你趋势尾点",
+                        systemImage: "chart.line.uptrend.xyaxis",
+                        sparkline: revenueSparkline
                     )
-                    .lgOverrides { $0.glassElevation = true }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
                     VStack(spacing: LG.Space.sm) {
                         HStack(spacing: LG.Space.md) {
@@ -232,6 +239,11 @@ public struct GalleryKitDataDemo: View {
                                 lineWidth: 11,
                                 label: "处理器负载",
                                 valueText: "\(Int(gaugeLoad))%",
+                                stops: [
+                                    .init(fraction: 0.0, color: theme.success),
+                                    .init(fraction: 0.65, color: theme.warning),
+                                    .init(fraction: 1.0, color: theme.danger),
+                                ],
                                 showsTicks: true,
                                 indicatorStyle: .both
                             )
@@ -247,6 +259,7 @@ public struct GalleryKitDataDemo: View {
                         }
                     }
                     .padding(LG.Space.md)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .lgCard(radius: LG.Radius.md)
 
                     VStack(alignment: .leading, spacing: LG.Space.sm) {
@@ -261,10 +274,11 @@ public struct GalleryKitDataDemo: View {
                         )
                     }
                     .padding(LG.Space.md)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .lgCard(radius: LG.Radius.md)
 
                     VStack(alignment: .leading, spacing: LG.Space.md) {
-                        LGText("协作成员与状态角标", style: .callout)
+                        LGText("协作成员与脉冲角标", style: .callout)
                         LGAvatarGroup(members: teamMembers, maxVisible: 4, size: 34)
                         LGGroup(spacing: .lg) {
                             Image(systemName: "bell.fill")
@@ -281,12 +295,16 @@ public struct GalleryKitDataDemo: View {
                         }
                     }
                     .padding(LG.Space.md)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .lgCard(radius: LG.Radius.md)
                 }
             }
 
-            VStack(alignment: .leading, spacing: LG.Space.sm) {
-                LGSectionHeader(title: "通用操作卡与任务进度卡", systemImage: "rectangle.stack")
+            GalleryDemoCard(
+                title: "通用操作卡与任务进度卡",
+                api: "LGActionCard · LGTaskProgressCard · LGStatPill",
+                subtitle: "适用于插件目录、资源构建队列与实时同步任务状态展示。"
+            ) {
                 LGSimpleGrid(minItemWidth: 260, spacing: .md) {
                     LGActionCard(
                         title: "色彩令牌同步器",
@@ -357,10 +375,12 @@ public struct GalleryKitDataDemo: View {
             },
         ]
 
-        return VStack(alignment: .leading, spacing: LG.Space.sm) {
-            HStack {
-                LGSectionHeader(title: "高密度虚拟化数据网格", systemImage: "tablecells")
-                Spacer()
+        return GalleryDemoCard(
+            title: "高密度虚拟化数据网格",
+            api: "LGDataGrid",
+            subtitle: "支持三态排序、行展开详情、三种密度与 Shift 区间连选。"
+        ) {
+            HStack(spacing: LG.Space.xs) {
                 LGSegmentedControl(
                     options: [
                         .init(value: LGGridDensity.compact, label: "紧凑"),
@@ -372,7 +392,7 @@ public struct GalleryKitDataDemo: View {
                 )
                 LGToggleButton(isOn: $gridStriped, title: "斑马纹", controlSize: .small)
             }
-
+        } content: {
             LGDataGrid(
                 rows: gridRows,
                 columns: columns,
@@ -410,38 +430,40 @@ public struct GalleryKitFeedbackDemo: View {
     public init() {}
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: LG.Space.md) {
-            LGSectionHeader(title: "分级空状态与 300 毫秒防闪烁骨架组", systemImage: "rectangle.dashed")
-
-            LGSimpleGrid(minItemWidth: 220, spacing: .md) {
-                LGEmptyPlaceholder(size: .small, systemImage: "tray", title: "小型行内空态", subtitle: "适合紧凑卡片区域。")
-                    .lgCard(radius: LG.Radius.md)
-                LGEmptyPlaceholder(size: .medium, systemImage: "magnifyingglass", title: "中型面板空态", subtitle: "试试放宽筛选条件。") {
-                    LGPillButton("重置筛选", tone: .accent) {}
+        GalleryDemoCard(
+            title: "分级空状态与 300 毫秒防闪骨架组",
+            api: "LGEmptyPlaceholder · LGSkeletonGroup",
+            subtitle: "短时请求跳过骨架避免界面闪烁，慢速请求平滑呈现占位骨架。"
+        ) {
+            HStack(spacing: LG.Space.xs) {
+                LGPillButton("150ms 快载", tone: .positive) {
+                    skeletonStatus = "快速加载已完成（未超过 300 毫秒阈值，无闪烁）"
+                    isSkeletonLoading = true
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        isSkeletonLoading = false
+                    }
                 }
-                .lgCard(radius: LG.Radius.md)
-                LGEmptyPlaceholder(size: .large, systemImage: "sparkles", title: "大型页面空态", subtitle: "从创建第一条工作区项目开始。")
-                    .lgCard(radius: LG.Radius.md)
+                LGPillButton("900ms 慢载", tone: .accent) {
+                    skeletonStatus = "慢速加载已完成"
+                    isSkeletonLoading = true
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(900))
+                        isSkeletonLoading = false
+                    }
+                }
             }
-
-            VStack(alignment: .leading, spacing: LG.Space.sm) {
-                LGGroup(spacing: .sm, wrap: true) {
-                    LGPillButton("快速加载（150 毫秒 · 不闪骨架）", tone: .positive) {
-                        skeletonStatus = "快速加载已完成（未超过 300 毫秒阈值，无闪烁）"
-                        isSkeletonLoading = true
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(150))
-                            isSkeletonLoading = false
-                        }
+        } content: {
+            VStack(alignment: .leading, spacing: LG.Space.md) {
+                LGSimpleGrid(minItemWidth: 210, spacing: .md) {
+                    LGEmptyPlaceholder(size: .small, systemImage: "tray", title: "小型行内空态", subtitle: "适合紧凑卡片区域。")
+                        .lgSubtleFill(radius: LG.Radius.md)
+                    LGEmptyPlaceholder(size: .medium, systemImage: "magnifyingglass", title: "中型面板空态", subtitle: "试试放宽筛选条件。") {
+                        LGPillButton("重置筛选", tone: .accent) {}
                     }
-                    LGPillButton("慢速加载（900 毫秒 · 展示骨架）", tone: .accent) {
-                        skeletonStatus = "慢速加载已完成"
-                        isSkeletonLoading = true
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(900))
-                            isSkeletonLoading = false
-                        }
-                    }
+                    .lgSubtleFill(radius: LG.Radius.md)
+                    LGEmptyPlaceholder(size: .large, systemImage: "sparkles", title: "大型页面空态", subtitle: "从创建第一条项目开始。")
+                        .lgSubtleFill(radius: LG.Radius.md)
                 }
 
                 LGSkeletonGroup(isLoading: isSkeletonLoading, showAfter: .milliseconds(300)) {
@@ -452,7 +474,7 @@ public struct GalleryKitFeedbackDemo: View {
                 }
                 .padding(LG.Space.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .lgCard(radius: LG.Radius.md)
+                .lgSubtleFill(radius: LG.Radius.md)
             }
         }
     }

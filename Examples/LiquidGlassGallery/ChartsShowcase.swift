@@ -6,17 +6,17 @@ import SwiftUI
 /// Curve style, Y-axis position, and visual finish are driven from 「外观与定制」.
 public struct GalleryChartsShowcase: View {
     private enum ChartCategory: String, CaseIterable {
-        case all = "all"
         case trend = "trend"
         case comparison = "comparison"
         case distribution = "distribution"
+        case all = "all"
 
         var title: String {
             switch self {
-            case .all: "全部 12 类"
-            case .trend: "趋势与同步"
+            case .trend: "趋势与序列"
             case .comparison: "对比与构成"
-            case .distribution: "分布与矩阵"
+            case .distribution: "分布与统计"
+            case .all: "全部 12 类"
             }
         }
     }
@@ -24,7 +24,7 @@ public struct GalleryChartsShowcase: View {
     public var curveStyle: LGChartCurveStyle
     public var axisPosition: LGChartAxisPosition
 
-    @State private var category: ChartCategory = .all
+    @State private var category: ChartCategory = .trend
     @State private var syncGroup = LGChartSyncGroup()
     @State private var barLayout: LGBarChart.Layout = .stacked
     @State private var barOrientation: LGChartOrientation = .vertical
@@ -62,9 +62,15 @@ public struct GalleryChartsShowcase: View {
     ]
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: LG.Space.lg) {
+        VStack(alignment: .leading, spacing: LG.Space.md) {
             HStack(alignment: .center, spacing: LG.Space.md) {
-                LGSectionHeader(title: "12 类液态玻璃数据图表", systemImage: "chart.xyaxis.line")
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: LG.Space.sm) {
+                        LGSectionHeader(title: "12 类液态玻璃数据图表", systemImage: "chart.xyaxis.line")
+                        GalleryAPIBadge("LGChartKit · 12 Charts")
+                    }
+                    LGText("默认展示「趋势与序列」保持首屏清爽，可按场景切换查看全部 12 类图表；悬停自动联动游标与数值表。", style: .caption, tone: .secondary)
+                }
                 Spacer(minLength: LG.Space.sm)
                 LGSegmentedTabs(
                     items: ChartCategory.allCases.map { .init(id: $0.rawValue, title: $0.title) },

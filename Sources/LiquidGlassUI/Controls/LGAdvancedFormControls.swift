@@ -118,7 +118,7 @@ public struct LGCascader: View {
                                 } label: { hovered in
                                     let itemFill = resolvedTint.map {
                                         selected ? $0.opacity(0.16) : (hovered ? $0.opacity(0.09) : .clear)
-                                    } ?? (selected ? theme.selectionFill : (hovered ? theme.selectionFill.opacity(0.55) : .clear))
+                                    } ?? (selected ? theme.selectionFill : (hovered ? theme.selectionFill.opacity(0.58) : .clear))
                                     HStack {
                                         Text(node.title).font(LG.Font.callout.weight(selected ? .semibold : .regular))
                                         Spacer(minLength: 10)
@@ -318,6 +318,7 @@ public struct LGTransfer: View {
                     }
                 }
             }
+            .scrollDisabled(CGFloat(items.count) * 28 <= listHeight)
             .frame(height: listHeight)
         }
         .padding(LG.Space.md)
