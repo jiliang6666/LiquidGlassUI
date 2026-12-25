@@ -312,7 +312,7 @@ public struct GalleryFeedbackPatternsDemo: View {
                     } content: {
                         VStack(alignment: .leading, spacing: 6) {
                             LGText("液态玻璃组件库", style: .headline)
-                            LGText("零外部依赖，跨桌面与移动端自适应，内置 14 套色系与完整无障碍降级。", style: .caption, tone: .secondary)
+                            LGText("零外部依赖，跨桌面与移动端自适应，内置 16 套色系与完整无障碍降级。", style: .caption, tone: .secondary)
                             HStack(spacing: 8) {
                                 LGStatusChip(text: "严格并发", tint: theme.accent, compact: true)
                                 LGStatusChip(text: "跨端一致", tint: theme.success, compact: true)

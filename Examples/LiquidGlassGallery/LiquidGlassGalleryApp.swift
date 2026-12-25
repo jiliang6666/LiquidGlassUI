@@ -147,7 +147,7 @@ private struct GalleryRootView: View {
     private var globalPaletteItems: [LGCommandItem] {
         [
             .init(id: "nav.overview", title: "总览与快速上手", subtitle: "实时玻璃指标、3 步接入指南、材质变体与三栏应用壳", category: "导航", systemImage: "sparkles.rectangle.stack", keywords: ["overview", "home", "start", "总览", "上手"]) { activeSection = "overview" },
-            .init(id: "nav.appearance", title: "外观与定制", subtitle: "14 套色盘、透明度、圆角、密度、动效、子树覆写与图表全局设置", category: "导航", systemImage: "paintpalette", keywords: ["theme", "palette", "color", "外观", "定制", "色盘"]) { activeSection = "appearance" },
+            .init(id: "nav.appearance", title: "外观与定制", subtitle: "16 套色盘、透明度、圆角、密度、动效、子树覆写与图表全局设置", category: "导航", systemImage: "paintpalette", keywords: ["theme", "palette", "color", "外观", "定制", "色盘"]) { activeSection = "appearance" },
             .init(id: "nav.motion", title: "基础与动效", subtitle: "阴影层级、异步防连点按钮、惯性滑动确认与微动效", category: "导航", systemImage: "sparkles", keywords: ["motion", "slide", "action", "动效", "滑动"]) { activeSection = "motion" },
             .init(id: "nav.forms", title: "表单组件", subtitle: "文本搜索、级联树选、开关滑块评分、双月日期与文件上传", category: "导航", systemImage: "slider.horizontal.3", keywords: ["form", "input", "slider", "表单", "日期", "时钟"]) { activeSection = "forms" },
             .init(id: "nav.data", title: "数据与图表", subtitle: "12 类液态玻璃图表、仪表盘、活动圆环、可分页表格与灯箱", category: "导航", systemImage: "chart.bar.xaxis", keywords: ["chart", "graph", "data", "grid", "图表", "数据", "表格"]) { activeSection = "data" },
@@ -339,14 +339,14 @@ private struct GalleryRootView: View {
             VStack(alignment: .leading, spacing: LG.Space.md) {
                 LGText("抽屉可从上下左右四个边缘滑出。", style: .callout, tone: .secondary)
                 LGTimeline(items: [
-                    .init(title: "设计令牌同步", detail: "14 套矿彩与撞色色盘", timestamp: "10:00", tone: .success),
+                    .init(title: "设计令牌同步", detail: "16 套矿彩、撞色与淡雅色盘", timestamp: "10:00", tone: .success),
                     .init(title: "组件库升级", detail: "补齐 90+ 通用与高阶组件", timestamp: "10:35", tone: .info),
                 ])
             }
         }
         .overlay {
             LGTourOverlay(isPresented: $showTour, steps: [
-                .init(title: "欢迎体验 LiquidGlassUI", description: "顶栏支持随时一键切换浅/深色、液态玻璃、14 套色盘以及 ⌘K 全局搜索。"),
+                .init(title: "欢迎体验 LiquidGlassUI", description: "顶栏支持随时一键切换浅/深色、液态玻璃、16 套色盘以及 ⌘K 全局搜索。"),
                 .init(title: "清晰的组件卡片", description: "每张示例卡片均标注中文名称、等宽 API 徽章与一句话适用场景，上手一目了然。"),
                 .init(title: "外观与定制中心", description: "在侧边栏顶部「外观与定制」中可统一调节圆角、密度、动效、字体与图表风格。"),
             ])
@@ -515,7 +515,7 @@ private struct GalleryOverviewSection: View {
                             detail: "实时同步矿彩令牌与双轨材质参数"
                         ) {
                             HStack(spacing: 6) {
-                                LGStatusChip(text: "14 套矿彩", tint: theme.accent, compact: true)
+                                LGStatusChip(text: "16 套色系", tint: theme.accent, compact: true)
                                 LGStatusChip(text: "双轨自适应", tint: theme.accentSecondary, compact: true)
                             }
                             .padding(.top, 2)
@@ -560,7 +560,7 @@ private struct GalleryOverviewSection: View {
                         onboardingStepTile(
                             number: "01",
                             title: "初始化主题",
-                            detail: "在应用入口创建 LGAppearanceStore，统一管理浅/深色、14 套色盘与材质偏好。"
+                            detail: "在应用入口创建 LGAppearanceStore，统一管理浅/深色、16 套色盘与材质偏好。"
                         )
                         onboardingStepTile(
                             number: "02",
@@ -598,7 +598,7 @@ private struct GalleryOverviewSection: View {
                 LGSimpleGrid(minItemWidth: 260, spacing: .md) {
                     LGActionCard(
                         title: "外观与定制",
-                        subtitle: "14 套矿彩/撞色色盘与全局形态控制",
+                        subtitle: "16 套矿彩/撞色/淡雅色盘与全局形态控制",
                         tagText: "主题中心",
                         statusText: "实时生效",
                         statusTint: theme.accent,
@@ -1179,7 +1179,7 @@ private struct GalleryFormsSection: View {
             .init(value: "swift", label: "严格并发引擎", subtitle: "原生零依赖架构", systemImage: "swift", tint: theme.accent),
             .init(value: "macos", label: "桌面端适配", subtitle: "原生窗口与悬停交互", systemImage: "laptopcomputer", tint: theme.accentSecondary),
             .init(value: "ios", label: "移动端适配", subtitle: "自适应触控手势", systemImage: "iphone", tint: theme.chartTertiary),
-            .init(value: "design", label: "语义设计令牌", subtitle: "14 套矿彩与艺术撞色", systemImage: "paintpalette", tint: theme.chartQuaternary),
+            .init(value: "design", label: "语义设计令牌", subtitle: "16 套矿彩、撞色与淡雅色系", systemImage: "paintpalette", tint: theme.chartQuaternary),
             .init(value: "a11y", label: "全链路无障碍", subtitle: "旁白与减弱动效降级", systemImage: "accessibility", tint: theme.success),
             .init(value: "legacy", label: "已归档接口", subtitle: "当前不可选", systemImage: "archivebox", isDisabled: true),
         ]
@@ -1723,7 +1723,7 @@ private struct GalleryNavSection: View {
                     }
 
                     LGSteps(steps: [
-                        .init(id: "1", title: "选择色盘", description: "14 套内置色系", status: .completed),
+                        .init(id: "1", title: "选择色盘", description: "16 套内置色系", status: .completed),
                         .init(id: "2", title: "配置密度", description: "紧凑 / 标准 / 宽松", status: .active),
                         .init(id: "3", title: "导出令牌", description: "JSON & CSS", status: .pending),
                     ])
@@ -1836,7 +1836,7 @@ private struct GalleryFeedbackSection: View {
                     LGFlowLayout(horizontalSpacing: LG.Space.sm, verticalSpacing: LG.Space.sm) {
                         LGPillButton("顶部消息", tone: .accent) { messageManager.post("顶部轻量消息胶囊", tone: .info) }
                         LGPillButton("角落通知", tone: .positive) {
-                            notificationManager.post(title: "同步完成", body: "14 套色盘令牌已准备就绪，可直接导出使用。", tone: .success)
+                            notificationManager.post(title: "同步完成", body: "16 套色盘令牌已准备就绪，可直接导出使用。", tone: .success)
                         }
                         LGPillButton("底部提示条", tone: .accent) { toastManager.show("已保存设置", tone: .success, actionTitle: "撤销") {} }
                         LGPillButton("加载遮罩", tone: .neutral, action: onShowLoading)

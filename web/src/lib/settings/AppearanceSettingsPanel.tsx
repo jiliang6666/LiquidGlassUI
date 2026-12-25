@@ -359,9 +359,9 @@ export function LGAppearanceSettingsPanel() {
         />
       </LGSettingsSectionCard>
 
-      {/* 14 Palette Groups */}
+      {/* 16 Palette Groups */}
       <LGSettingsSectionCard>
-        <LGSectionHeader title="组合色系（内置 14 套）" subtitle="悬停底部 6 个核心色点可查看对应的模块作用范围" icon="paintpalette" />
+        <LGSectionHeader title="组合色系（内置 16 套）" subtitle="悬停底部 6 个核心色点可查看对应的模块作用范围" icon="paintpalette" />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {groupedPalettes.map((group) => (
             <div key={group.title}>

@@ -4,10 +4,10 @@ import Testing
 
 @Suite(.serialized)
 struct ThemeAndPaletteTests {
-    @Test("Catalog includes 14 distinct built-in mineral and color-blocked palettes")
+    @Test("Catalog includes 16 distinct built-in mineral, color-blocked, and soft light palettes")
     func catalogIsComplete() {
-        #expect(LGPaletteCatalog.builtIn.count == 14)
-        #expect(Set(LGPaletteCatalog.builtIn.map(\.id)).count == 14)
+        #expect(LGPaletteCatalog.builtIn.count == 16)
+        #expect(Set(LGPaletteCatalog.builtIn.map(\.id)).count == 16)
         #expect(LGPaletteCatalog.palette(id: LGPaletteCatalog.defaultID)?.name == "云山积雪")
         #expect(LGPaletteCatalog.builtIn.allSatisfy { !$0.companions.isEmpty && $0.sourceSwatches.count >= 5 })
     }

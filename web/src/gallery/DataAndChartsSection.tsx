@@ -217,7 +217,7 @@ export function DataAndChartsSection({ focusAnchor }: { focusAnchor?: string | n
 
   const carouselItems = [
     { id: 'c1', title: '双轨液态玻璃架构', desc: '光学内容卡与动态悬浮胶囊解耦，杜绝双层模糊叠加。', bg: colors.pigmentPrimary },
-    { id: 'c2', title: '14 套矿彩与现代撞色', desc: '全部通过 WCAG AA 浅/深色对比度校验。', bg: colors.accentSecondary },
+    { id: 'c2', title: '16 套矿彩、撞色与淡雅色系', desc: '全部通过 WCAG AA 浅/深色对比度校验。', bg: colors.accentSecondary },
     { id: 'c3', title: '纵向滚动零阻塞', desc: 'LGCarousel 仅在水平拖拽超过 6px 时锁定手势，页面滚屏顺畅自然。', bg: colors.chartTertiary },
   ];
 
@@ -617,12 +617,12 @@ export function DataAndChartsSection({ focusAnchor }: { focusAnchor?: string | n
             />
             <div className="lg-soft-divider" style={{ margin: '12px 0' }} />
             <LGKeyValueRow label="默认色盘" value="yunshan" copyable />
-            <LGKeyValueRow label="配色总数" value="14 套" />
+            <LGKeyValueRow label="配色总数" value="16 套" />
           </LGCard>
           <LGCard padding={16}>
             <LGTimeline
               items={[
-                { id: 't1', time: '00:05', title: '导出 CSS 与 JSON 令牌', detail: '14 套浅/深色 19 个语义角色' },
+                { id: 't1', time: '00:05', title: '导出 CSS 与 JSON 令牌', detail: '16 套浅/深色 19 个语义角色' },
                 { id: 't2', time: '00:12', title: '完成核心组件与 12 类 SVG 图表', detail: '零额外 UI/CSS/图标库依赖' },
                 { id: 't3', time: '00:18', title: '接入完整 Gallery 演练界面', detail: '支持实时关闭液态玻璃对比' },
               ]}
@@ -641,7 +641,7 @@ export function DataAndChartsSection({ focusAnchor }: { focusAnchor?: string | n
             <LGDisclosureCard title="可折叠玻璃卡片" subtitle="平滑 0fr -> 1fr 过渡动画" defaultOpen>
               <div className="lg-text-callout lg-muted">用于收纳低频设置或附加详情，保持主界面通透克制。</div>
             </LGDisclosureCard>
-            <LGEntityRowCard title="LiquidGlassUI Web" subtitle="零依赖 React 设计系统" icon="sparkles" badge="v0.1.0" />
+            <LGEntityRowCard title="LiquidGlassUI Web" subtitle="零依赖 React 设计系统" icon="sparkles" badge="v0.1.1" />
           </div>
         </LGSimpleGrid>
       </DemoCard>

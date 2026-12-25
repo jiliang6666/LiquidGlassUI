@@ -664,6 +664,92 @@
   --lg-danger: #FF696B;
 }
 
+[data-lg-theme="suwu"] {
+  --lg-window-base: #FCFDFD;
+  --lg-pigment-primary: #8EA6B5;
+  --lg-pigment-secondary: #BDCBD4;
+  --lg-pigment-companion: #DCE4EA;
+  --lg-card-tint: #F8F9FB;
+  --lg-accent: #687882;
+  --lg-accent-secondary: #6D777D;
+  --lg-highlight: #9E8E76;
+  --lg-chart-tertiary: #799999;
+  --lg-chart-quaternary: #9092A8;
+  --lg-selection-fill: #F0F2F3;
+  --lg-selection-stroke: #909497;
+  --lg-icon: #687882;
+  --lg-border: #F1F2F2;
+  --lg-focus-ring: #424D54;
+  --lg-info: #5C82A0;
+  --lg-success: #5E8C76;
+  --lg-warning: #9F8054;
+  --lg-danger: #AB6B70;
+}
+[data-lg-theme="suwu"][data-lg-mode="dark"] {
+  --lg-window-base: #2B3339;
+  --lg-pigment-primary: #8EA6B5;
+  --lg-pigment-secondary: #BDCBD4;
+  --lg-pigment-companion: #DCE4EA;
+  --lg-card-tint: #414D55;
+  --lg-accent: #97ADBA;
+  --lg-accent-secondary: #B3C3CD;
+  --lg-highlight: #A7967D;
+  --lg-chart-tertiary: #7E9F9F;
+  --lg-chart-quaternary: #9597AE;
+  --lg-selection-fill: #61707A;
+  --lg-selection-stroke: #8396A2;
+  --lg-icon: #97ADBA;
+  --lg-border: #707272;
+  --lg-focus-ring: #97ADBA;
+  --lg-info: #709EC1;
+  --lg-success: #6FA48A;
+  --lg-warning: #B69361;
+  --lg-danger: #D1848A;
+}
+
+[data-lg-theme="ruanmi"] {
+  --lg-window-base: #FDFDFB;
+  --lg-pigment-primary: #BEA797;
+  --lg-pigment-secondary: #DCD0C5;
+  --lg-pigment-companion: #ECE4DC;
+  --lg-card-tint: #FBF8F6;
+  --lg-accent: #817369;
+  --lg-accent-secondary: #7C746D;
+  --lg-highlight: #AA8F70;
+  --lg-chart-tertiary: #82998C;
+  --lg-chart-quaternary: #9F8F9C;
+  --lg-selection-fill: #F3F1F0;
+  --lg-selection-stroke: #97938F;
+  --lg-icon: #817369;
+  --lg-border: #F2F1F1;
+  --lg-focus-ring: #534A44;
+  --lg-info: #68849C;
+  --lg-success: #648A74;
+  --lg-warning: #A38252;
+  --lg-danger: #AC6D6A;
+}
+[data-lg-theme="ruanmi"][data-lg-mode="dark"] {
+  --lg-window-base: #393331;
+  --lg-pigment-primary: #BEA797;
+  --lg-pigment-secondary: #DCD0C5;
+  --lg-pigment-companion: #ECE4DC;
+  --lg-card-tint: #584E47;
+  --lg-accent: #C3AEA0;
+  --lg-accent-secondary: #D5C7BB;
+  --lg-highlight: #B39776;
+  --lg-chart-tertiary: #8AA194;
+  --lg-chart-quaternary: #A897A5;
+  --lg-selection-fill: #7F7168;
+  --lg-selection-stroke: #A59387;
+  --lg-icon: #C3AEA0;
+  --lg-border: #75726F;
+  --lg-focus-ring: #C3AEA0;
+  --lg-info: #7EA0BC;
+  --lg-success: #79A68C;
+  --lg-warning: #BB965F;
+  --lg-danger: #D48784;
+}
+
 .lg-card {
   background: linear-gradient(180deg, color-mix(in srgb, var(--lg-window-base) 82%, white 18%), color-mix(in srgb, var(--lg-window-base) 74%, transparent));
   border: 0.5px solid color-mix(in srgb, var(--lg-border) 65%, white 35%);

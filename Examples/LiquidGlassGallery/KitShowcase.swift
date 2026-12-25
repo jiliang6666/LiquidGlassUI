@@ -90,7 +90,7 @@ public struct GalleryKitFormsDemo: View {
             .init(value: "swift", label: "严格并发引擎", subtitle: "原生零依赖架构", systemImage: "swift", tint: theme.accent),
             .init(value: "macos", label: "桌面端适配", subtitle: "原生窗口与悬停交互", systemImage: "laptopcomputer", tint: theme.accentSecondary),
             .init(value: "ios", label: "移动端适配", subtitle: "自适应触控手势", systemImage: "iphone", tint: theme.chartTertiary),
-            .init(value: "design", label: "语义设计令牌", subtitle: "14 套矿彩与艺术撞色", systemImage: "paintpalette", tint: theme.chartQuaternary),
+            .init(value: "design", label: "语义设计令牌", subtitle: "16 套矿彩、撞色与淡雅色系", systemImage: "paintpalette", tint: theme.chartQuaternary),
             .init(value: "a11y", label: "全链路无障碍", subtitle: "旁白与减弱动效降级", systemImage: "accessibility", tint: theme.success),
             .init(value: "legacy", label: "已归档接口", subtitle: "当前不可选", systemImage: "archivebox", isDisabled: true),
         ]

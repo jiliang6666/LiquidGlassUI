@@ -35,7 +35,7 @@ import { MotionSection, OverviewSection, type GallerySectionID } from './Overvie
 
 const SECTION_META: Record<GallerySectionID, { title: string; subtitle: string }> = {
   overview: { title: '总览与快速上手', subtitle: '实时仪表盘预览、3 步快速接入、材质变体与三栏应用壳' },
-  appearance: { title: '外观与定制', subtitle: '14 套色系、液态玻璃开关、透明度、圆角、动效与子树覆写' },
+  appearance: { title: '外观与定制', subtitle: '16 套色系、液态玻璃开关、透明度、圆角、动效与子树覆写' },
   motion: { title: '基础与动效', subtitle: '异步防连点按钮、惯性滑动确认、海拔阴影与 3D 翻转卡片' },
   forms: { title: '表单组件', subtitle: '按钮、选择、步进评分、文本校验、多选树、滑块与双月日期区间' },
   data: { title: '数据与图表', subtitle: '滚动画数、仪表盘、多圈活动环、12 类 SVG 图表与高密度数据网格' },
@@ -405,7 +405,7 @@ function GalleryShell() {
   const paletteItems: LGCommandItem[] = useMemo(() => {
     const navEntries: LGCommandItem[] = [
       { id: 'nav.overview', title: '总览与快速上手', subtitle: '实时仪表盘预览、3 步上手与排版材质', category: '分类导航', icon: 'home', keywords: ['overview', 'home', '总览', '上手'], action: () => selectSection('overview') },
-      { id: 'nav.appearance', title: '外观与定制', subtitle: '14 套色系、透明度、液态玻璃开关与全局形态', category: '分类导航', icon: 'paintpalette', keywords: ['appearance', 'theme', '外观', '主题'], action: () => selectSection('appearance') },
+      { id: 'nav.appearance', title: '外观与定制', subtitle: '16 套色系、透明度、液态玻璃开关与全局形态', category: '分类导航', icon: 'paintpalette', keywords: ['appearance', 'theme', '外观', '主题'], action: () => selectSection('appearance') },
       { id: 'nav.motion', title: '基础与动效', subtitle: '异步动作、惯性滑动确认与海拔层级', category: '分类导航', icon: 'sparkles', keywords: ['motion', 'animation', '动效'], action: () => selectSection('motion') },
       { id: 'nav.forms', title: '表单组件', subtitle: '按钮、输入、滑块、双月日期区间与上传', category: '分类导航', icon: 'sliders', keywords: ['forms', '表单'], action: () => selectSection('forms') },
       { id: 'nav.data', title: '数据与图表', subtitle: '滚动画数、12 类 SVG 图表与高密度数据网格', category: '分类导航', icon: 'chart', keywords: ['data', 'charts', '数据', '图表'], action: () => selectSection('data') },
@@ -427,7 +427,7 @@ function GalleryShell() {
       id: `palette.${p.id}`,
       title: `切换配色：${p.name}`,
       subtitle: `${p.subtitle} (${p.id})`,
-      category: '14 套色系',
+      category: '16 套色系',
       icon: 'paintpalette',
       keywords: [p.id, p.name, p.subtitle, '色盘', '配色', '主题', 'palette'],
       action: () => {
@@ -609,7 +609,7 @@ function GalleryShell() {
         isOpen={showTour}
         onClose={() => setShowTour(false)}
         steps={[
-          { id: '1', title: '顶部「快速换肤」随时生效', description: '在任意组件页点击右上角「快速换肤」，即时切换 14 套色系、深浅色、液态玻璃开关与圆角预设。' },
+          { id: '1', title: '顶部「快速换肤」随时生效', description: '在任意组件页点击右上角「快速换肤」，即时切换 16 套色系、深浅色、液态玻璃开关与圆角预设。' },
           { id: '2', title: '组件清晰标注 + 代码一键复制', description: '每个演示卡片均附带 <LG... /> API 标签与可展开 JSX 示例代码，开箱即用。' },
           { id: '3', title: '⌘K 全量组件与配色搜索', description: '随时按下 ⌘K（Windows 为 Ctrl+K），输入中英文组件名或色盘名（如「统计」「Slider」「碧岫」）直达目标。' },
         ]}

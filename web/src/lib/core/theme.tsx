@@ -33,7 +33,7 @@ export interface LGAppearancePreferences {
 }
 
 export const LG_DEFAULT_PREFERENCES: LGAppearancePreferences = {
-  paletteID: LG_DEFAULT_PALETTE_ID,
+  paletteID: LG_PALETTES.some((p) => p.id === 'suwu') ? 'suwu' : LG_DEFAULT_PALETTE_ID,
   mode: 'light',
   dynamicGlass: true,
   backgroundMotion: true,
@@ -45,7 +45,7 @@ export const LG_DEFAULT_PREFERENCES: LGAppearancePreferences = {
   overrides: {},
 };
 
-const STORAGE_KEY = 'liquid-glass-ui.web.preferences.v1';
+const STORAGE_KEY = 'liquid-glass-ui.web.preferences.v2';
 
 export function sanitizePreferences(raw: Partial<LGAppearancePreferences> | null | undefined): LGAppearancePreferences {
   if (!raw || typeof raw !== 'object') return LG_DEFAULT_PREFERENCES;
@@ -72,7 +72,7 @@ export function sanitizePreferences(raw: Partial<LGAppearancePreferences> | null
     }
   }
   return {
-    paletteID: paletteExists ? raw.paletteID! : LG_DEFAULT_PALETTE_ID,
+    paletteID: paletteExists ? raw.paletteID! : LG_DEFAULT_PREFERENCES.paletteID,
     mode,
     dynamicGlass: typeof raw.dynamicGlass === 'boolean' ? raw.dynamicGlass : LG_DEFAULT_PREFERENCES.dynamicGlass,
     backgroundMotion: typeof raw.backgroundMotion === 'boolean' ? raw.backgroundMotion : LG_DEFAULT_PREFERENCES.backgroundMotion,

@@ -114,14 +114,17 @@ public enum LGThemeResolver {
         let secondary = overrideColor("secondary", palette.secondary)
         let paper = overrideColor("paper", palette.paper)
         let ink = LGColor(hex: isDark ? "#F3F1EB" : "#243041")!
-        let darkBase = primary.mixed(with: LGColor(hex: "#101318")!, amount: 0.84)
+        let darkAnchor = LGColor(hex: "#101318")!
+        let rawDarkBase = primary.mixed(with: darkAnchor, amount: 0.84)
+        let isPalePrimary = rawDarkBase.relativeLuminance > 0.042
+        let darkBase = isPalePrimary ? rawDarkBase.mixed(with: darkAnchor, amount: 0.56) : rawDarkBase
         let lightBase = paper.mixed(with: LGColor(red: 1, green: 1, blue: 1), amount: 0.58)
         let base = isDark ? darkBase : lightBase
 
         // `palette.cardTint` holds a light paper tint; dark mode must derive its frosted card wash
         // from `primary` + `darkBase` so cards stay deep smoked glass instead of turning milky grey.
         let defaultCardTint = isDark
-            ? primary.mixed(with: darkBase, amount: 0.78)
+            ? primary.mixed(with: darkBase, amount: isPalePrimary ? 0.88 : 0.78)
             : (palette.cardTint ?? paper).mixed(with: LGColor(red: 1, green: 1, blue: 1), amount: 0.38)
         let cardTint = overrideColor("cardTint", defaultCardTint)
 

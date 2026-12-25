@@ -123,7 +123,7 @@ struct GallerySectionMeta: Sendable {
             return .init(
                 id: "appearance",
                 title: "外观与定制",
-                subtitle: "14 套矿彩与撞色色盘、圆角密度、动效预设与全局覆写",
+                subtitle: "16 套矿彩、撞色与淡雅浅色色盘，以及圆角密度与全局覆写",
                 systemImage: "paintpalette"
             )
         case "motion":
@@ -175,7 +175,7 @@ struct GallerySectionMeta: Sendable {
 // MARK: - Floating Glass Window Header Bar
 
 /// Sleek floating header bar showing the active section context plus instant global controls
-/// (light/dark toggle, liquid glass toggle, 14-palette quick switcher popover, and ⌘K search).
+/// (light/dark toggle, liquid glass toggle, 16-palette quick switcher popover, and ⌘K search).
 struct GalleryHeaderBar: View {
     let activeSection: String
     let sidebarCollapsed: Bool
@@ -294,7 +294,7 @@ struct GalleryHeaderBar: View {
                             : "当前系统不支持动态液态玻璃"
                     )
 
-                    // 3. 14-palette quick switcher popover
+                    // 3. 16-palette quick switcher popover
                     LGFocusButton(
                         cornerRadius: 999,
                         accessibilityText: "快速切换色盘，当前为 \(activePalette.name)",
@@ -343,7 +343,7 @@ struct GalleryHeaderBar: View {
                     .popover(isPresented: $showQuickPalettes, arrowEdge: .bottom) {
                         quickPalettePopover
                     }
-                    .lgTooltip("在任意页面快速切换 14 套色盘")
+                    .lgTooltip("在任意页面快速切换 16 套色盘")
 
                     // 4. ⌘K Search Components
                     LGPillButton("⌘K 搜索组件", systemImage: "magnifyingglass", tone: .accent, action: onOpenPalette)
@@ -383,7 +383,7 @@ struct GalleryHeaderBar: View {
         ]
         return VStack(alignment: .leading, spacing: LG.Space.sm) {
             HStack {
-                LGText("快速换色（14 套色盘）", style: .headline)
+                LGText("快速换色（16 套色盘）", style: .headline)
                 Spacer()
                 LGStatusChip(text: activePalette.name, tint: theme.accent, compact: true)
             }

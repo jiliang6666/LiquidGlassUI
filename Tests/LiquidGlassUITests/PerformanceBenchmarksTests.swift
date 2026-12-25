@@ -25,7 +25,7 @@ struct PerformanceBenchmarksTests {
             #expect(acc >= 0)
         }
 
-        // 2. LGThemeResolver.resolve x 14 palettes x 20 iterations (280 resolves)
+        // 2. LGThemeResolver.resolve x 16 palettes x 20 iterations (320 resolves)
         let custom = [
             LGCustomColorDescriptor(key: "tag.design", title: "设计标签", fallbackHex: "#1F8A80")!,
             LGCustomColorDescriptor(key: "tag.system", title: "系统标签", fallbackHex: "#7A5FB0")!,
@@ -42,7 +42,7 @@ struct PerformanceBenchmarksTests {
             #expect(count > 0)
         }
 
-        // 2b. LGThemeResolver slider drag sweep (14 palettes x 20 transparency/intensity ticks = 280 resolves)
+        // 2b. LGThemeResolver slider drag sweep (16 palettes x 20 transparency/intensity ticks = 320 resolves)
         let tSliderSweep = clock.measure {
             var acc = 0.0
             for tick in 0..<20 {
@@ -59,7 +59,7 @@ struct PerformanceBenchmarksTests {
             #expect(acc > 0)
         }
 
-        // 3. LGPigmentCanvasView texture generation across all 14 palettes (42 blobs)
+        // 3. LGPigmentCanvasView texture generation across all 16 palettes (48 blobs)
         #if os(macOS)
         let canvasView = LGPigmentCanvasView()
         let tPigment = clock.measure {
@@ -109,9 +109,9 @@ struct PerformanceBenchmarksTests {
         print("""
         === PERF_METRICS ===
         1. adjustedForContrast (10k):      \(tContrast)
-        2. ThemeResolver (14x20=280):      \(tResolve)
-        2b. SliderSweep (14x20=280):       \(tSliderSweep)
-        3. PigmentTextures (14x3=42):      \(tPigment) (genCount=\(genCount))
+        2. ThemeResolver (16x20=320):      \(tResolve)
+        2b. SliderSweep (16x20=320):       \(tSliderSweep)
+        3. PigmentTextures (16x3=48):      \(tPigment) (genCount=\(genCount))
         4. monotoneCubic (500pt x 50):     \(tSpline)
         5. kdeBins (1000val x 20):         \(tKDE)
         6. LGFuzzy.rank (500x40):          \(tFuzzy)

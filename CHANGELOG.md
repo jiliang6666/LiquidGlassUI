@@ -4,20 +4,32 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### 新增
 
+- **新增 2 套淡雅浅色主题（内置色系扩展至 16 套）**：
+  - `suwu`（素雾微光：雾白青灰 · 晨露蓝 · 软银）与 `ruanmi`（暖杏轻纱：米白亚麻 · 浅燕麦 · 柔雾杏），并在 Web 端新增「淡雅浅色」色系分组；同步通过 `lg-export-tokens` 重新导出 `tokens.json` 与 `liquid-glass.css`。
+  - `LGThemeResolver` 针对高亮度浅色主色自动压深深色模式画布与卡片微染，确保全部 16 套色系在浅/深/增强对比度模式下均保持 WCAG 对比度且不改变既有 14 套色系。
+  - GitHub Pages 网页版默认主题切换为浅色模式的 **素雾微光（`suwu`）**（`STORAGE_KEY` 升级为 `v2`，`index.html` 预设属性防闪屏）；Swift 原生端默认色系仍为 **云山积雪（`yunshan`）**。
 - **双端通用业务卡片补齐**：
   - Swift 与 React 双端新增 `LGActionCard`（图标徽章、标题、状态胶囊、副标题/标签与右侧箭头）、`LGTaskProgressCard`（标题/状态、等宽百分比、渐变进度条、当前条目与底部统计胶囊）及纯函数辅助 `LGTaskProgressMath`。
   - React 端新增 `LGPosterCardContent`（与 Swift 对齐的 `2:3` 海报骨架、双行截断标题与 `standard` / `compact` 预设），并扩展 `LGIconBadge` 支持 `imageSrc` 图片加载与失败自动回退 SVG 图标。
-- **文档与演示页升级**：
-  - 根 `README.md` 按 6 大分类重构，补齐双端接入示例与展示截图；React 演示页默认切换为浅色模式。
+- **文档、截图与演示页升级**：
+  - 根 `README.md` 与 `web/README.md` 同步 16 套色系、最新性能数据与测试数，并重拍 macOS 原生及 React 网页版演示截图（新增 `docs/screenshots/web-overview.png`）。
+  - 简化双端 `LGAppearanceSettingsPanel` 高级调色为 6 个核心角色（保留可选展开的 19 项专家角色），优化总览与指标卡片网格布局。
 
 ### 修复与优化
 
+- **液态玻璃光学与双轨进度/仪表重绘**：优化双端弧形玻璃边框与键盘触发焦点光环；重绘进度条、进度环、仪表盘、活动圆环与滑块（液态玻璃开启采用纯极光双色渐变与柔光，关闭切换为纯平单色哑光零光晕）。
+- **双端滚动与渲染性能优化**：
+  - SwiftUI 端移除根级 `@Published pointerScrolling` 环境广播，`LGScrollView` 采用原生 `.onScrollGeometryChange` / `.onScrollPhaseChange`，`LGTooltipAnchorBridge` 改为仅悬停时懒挂载，`LGDataGrid` 预计算列宽并隔离单行悬停，未溢出时不嵌套纵向滚动；macOS `-O Release` 实测「数据与图表」主线程活跃采样下降 **56.5%**，稳态往返滚动 CPU 渐变着色 `rgba64_shade` 降至 **0**。
+  - 双端 `LGRollingNumber`、`LGStatistic`、`LGStatisticCard`、`LGGauge`、`LGActivityRings` 默认 `animatesOnAppear` / `animateOnMount = false`，消除滚入视口与切页时的并发动画风暴与数字重影（动态数值更新仍保留平滑过渡）。
+  - React 端将实时 `<feTurbulence>` 噪点与 SVG `drop-shadow` 滤镜替换为静态纹理与矢量光晕底描边，图表页默认展示「趋势序列」（可切换「全部 12 类」），移除大卡片的 `content-visibility: auto` 避免滚入卡顿尖峰；ProMotion 120Hz 真机实测全部 12 类图表页达 **120.2 fps**（最差帧 **9.3 ms**）。
 - 修复 Swift `LGActionCard` / `LGTaskProgressCard` 与 React `LGCard` 在非标准圆角预设（如 `.pill`）下的圆角二次缩放问题，并消除 Swift 端冗余的 `.accessibilityElement(children: .combine)` 包裹与无显式圆角时的多余环境对象拷贝。
 - 修复 React 端 `LGActionCard` 内层 `LGCard` 产生重复 `tabIndex="0"` 嵌套焦点的问题，新增 `disabled` 与 `useLGOverrides()` 支持；修复 `LGIconBadge` 图片加载失败后更新 `imageSrc` 不恢复的缺陷，并补充 `loading="lazy" decoding="async"` 与 `React.memo` 渲染优化。
 - 重新基于公共源 `https://registry.npmjs.org` 生成 `web/package-lock.json`，修复 GitHub Pages 自动部署流程。
-- 单元测试总数提升至 Swift **87 项**、Web **12 项**。
+- 单元测试总数提升至 Swift **89 项**（11 个套件）、Web **13 项**。
 
 ## [0.1.0] - 2026-12-22
 

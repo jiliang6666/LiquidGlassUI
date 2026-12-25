@@ -894,7 +894,7 @@ private struct LGPaletteGalleryCard: View, Equatable {
 }
 
 /// Lightweight pure-SwiftUI miniature pigment preview for palette gallery cards.
-/// Avoids instantiating 14 AppKit `LGPigmentCanvasView` + `CIGaussianBlur` offscreen textures
+/// Avoids instantiating 16 AppKit `LGPigmentCanvasView` + `CIGaussianBlur` offscreen textures
 /// and local scroll monitors for 68pt thumbnail previews.
 private struct LGPalettePreviewBackdrop: View {
     let tokens: LGThemeTokens

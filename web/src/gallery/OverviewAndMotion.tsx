@@ -278,7 +278,7 @@ const HERO_SNAPSHOTS: readonly HeroTelemetry[] = [
     syncProgress: 0.76,
     taskDone: 38,
     taskTotal: 50,
-    taskStage: '正在同步 14 套光学色系与玻璃令牌',
+    taskStage: '正在同步 16 套光学色系与玻璃令牌',
   },
   {
     activeUsers: 24960,
@@ -363,7 +363,7 @@ export function OverviewSection({
                   border: `0.6px solid color-mix(in srgb, ${colors.accent} 28%, transparent)`,
                 }}
               >
-                React 19 · 零第三方 UI 依赖 · 14 套同步色系
+                React 19 · 零第三方 UI 依赖 · 16 套同步色系
               </span>
               <span className="lg-text-caption lg-muted">
                 当前渲染：{usesDynamicGlass ? '液态玻璃折射' : '经典实底回退'}
@@ -373,7 +373,7 @@ export function OverviewSection({
               通透克制的液态玻璃组件体系
             </h1>
             <p className="lg-text-callout lg-muted" style={{ margin: '8px 0 0', maxWidth: 640, lineHeight: 1.6 }}>
-              所有组件共享原生 CSS Variables 与 WCAG 对比度保障，开箱即得滚动画数、12 类交互图表、高密度表格与 14 套实时可切换主题。右上角「快速换肤」随时切换全局色系。
+              所有组件共享原生 CSS Variables 与 WCAG 对比度保障，开箱即得滚动画数、12 类交互图表、高密度表格与 16 套实时可切换主题。右上角「快速换肤」随时切换全局色系。
             </p>
           </div>
 
@@ -493,7 +493,7 @@ export function OverviewSection({
       >
         <LGSimpleGrid minItemWidth={210} gap={12} style={{ marginBottom: 14 }}>
           {[
-            { step: '01', name: '包裹主题 Provider', desc: '使用 <LGThemeProvider> 注入 14 套色系、深浅色与圆角动效令牌。' },
+            { step: '01', name: '包裹主题 Provider', desc: '使用 <LGThemeProvider> 注入 16 套色系、深浅色与圆角动效令牌。' },
             { step: '02', name: '铺设流动光学底景', desc: '放置 <LGPigmentBackground />，滚动时自动节流且支持关闭玻璃回退。' },
             { step: '03', name: '按需组合业务组件', desc: '直接引入卡片、表单、统计指标或 12 类 SVG 图表，自动响应主题变化。' },
           ].map((item) => (

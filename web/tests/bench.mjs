@@ -18,7 +18,7 @@ measure('1. adjustedForDarkContrast (10k)', () => {
   for (let i = 0; i < 10_000; i++) adjustedForDarkContrast(src, base, 5.2);
 });
 
-measure('2. resolvePaletteColors (14x20=280)', () => {
+measure('2. resolvePaletteColors (16x20=320)', () => {
   for (let i = 0; i < 20; i++) {
     for (const p of LG_PALETTES) resolvePaletteColors(p.id, i % 2 === 0, 0.5, false);
   }

@@ -64,6 +64,11 @@ export const LG_PALETTE_GROUPS = [
     subtitle: '高辨识度互补撞色，适合看板与创意界面',
     ids: ['canglan', 'feicui', 'muxiao', 'moyu', 'liuli', 'shanhu'],
   },
+  {
+    title: '淡雅浅色',
+    subtitle: '极简留白与低饱和柔雾基调，长时间阅读更清爽',
+    ids: ['suwu', 'ruanmi'],
+  },
 ] as const;
 
 export const LG_CORE_ROLE_KEYS: readonly LGThemeRole[] = [

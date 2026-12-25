@@ -80,7 +80,7 @@ export function NavAndFeedbackSection({
   };
 
   const stepDescriptions = [
-    '第 1 步：导出 14 套色系的浅/深色 CSS 变量与 JSON 令牌。',
+    '第 1 步：导出 16 套色系的浅/深色 CSS 变量与 JSON 令牌。',
     '第 2 步：以纯 React + TypeScript 组装交互控件与 SVG 图表。',
     '第 3 步：验收浅色、深色、液态玻璃关闭与减少动态效果模式。',
   ];
@@ -163,7 +163,7 @@ export function NavAndFeedbackSection({
                   <div className="lg-col" style={{ gap: 10 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 650 }}>设计令牌（Design Tokens）</div>
                     <div className="lg-text-callout lg-muted">
-                      14 套色系共享 19 个语义角色，所有组件直接消费 CSS 变量，切换深浅色与回退模式零闪烁。
+                      16 套色系共享 19 个语义角色，所有组件直接消费 CSS 变量，切换深浅色与回退模式零闪烁。
                     </div>
                     <div className="lg-row-wrap" style={{ gap: 8 }}>
                       <LGStatPill label="主强调色" value={colors.accent} tint={colors.accent} />
@@ -375,7 +375,7 @@ push({
                 </LGButton>
               ) : undefined
             }
-            code={`<LGTip title="按 ⌘K 打开命令面板" message="支持中英文组件名与 14 套色系搜索。" onDismiss={...} />
+            code={`<LGTip title="按 ⌘K 打开命令面板" message="支持中英文组件名与 16 套色系搜索。" onDismiss={...} />
 <LGAlert title="设计令牌同步成功" tone="success" />
 <LGCallout title="兼容模式提示" tone="info" />`}
           >

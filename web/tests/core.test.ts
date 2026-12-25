@@ -48,13 +48,13 @@ import {
 test('LG_PALETTE_GROUPS covers every unique palette ID without missing or duplicate entries', () => {
   const grouped = LG_PALETTE_GROUPS.flatMap((g) => g.ids);
   const catalogIDs = LG_PALETTES.map((p) => p.id);
-  assert.equal(grouped.length, 14);
-  assert.equal(new Set(grouped).size, 14);
+  assert.equal(grouped.length, 16);
+  assert.equal(new Set(grouped).size, 16);
   assert.deepEqual([...grouped].sort(), [...catalogIDs].sort());
 });
 
-test('all 14 palettes maintain WCAG AA contrast on prominent fallback buttons in light and dark modes', () => {
-  assert.equal(LG_PALETTES.length, 14);
+test('all 16 palettes maintain WCAG AA contrast on prominent fallback buttons in light and dark modes', () => {
+  assert.equal(LG_PALETTES.length, 16);
   for (const palette of LG_PALETTES) {
     for (const isDark of [false, true]) {
       const map = resolvePaletteColors(palette.id, isDark, 0.5, false);

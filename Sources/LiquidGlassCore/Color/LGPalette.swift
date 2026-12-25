@@ -178,6 +178,24 @@ public enum LGPaletteCatalog {
             chartTertiary: "#3A8260", chartQuaternary: "#7C529E",
             info: "#28729A", success: "#34805C", warning: "#B67212", danger: "#BA3638"
         ),
+
+        // MARK: 淡雅浅色（2 套低饱和柔雾留白）
+        make(
+            "suwu", "素雾微光", "雾白青灰 · 晨露蓝 · 软银",
+            primary: "#8EA6B5", secondary: "#BDCBD4",
+            companions: ["#DCE4EA", "#EAF0F4", "#C8D2D9"], paper: "#F8FAFB",
+            cardTint: "#F3F6F8", highlight: "#9E8E76",
+            chartTertiary: "#7D9E9E", chartQuaternary: "#9496AD",
+            info: "#5C82A0", success: "#5E8C76", warning: "#9F8054", danger: "#AB6B70"
+        ),
+        make(
+            "ruanmi", "暖杏轻纱", "米白亚麻 · 浅燕麦 · 柔雾杏",
+            primary: "#BEA797", secondary: "#DCD0C5",
+            companions: ["#ECE4DC", "#F4EFEA", "#D5CCC2"], paper: "#FBF9F6",
+            cardTint: "#F8F4F0", highlight: "#AA8F70",
+            chartTertiary: "#849B8E", chartQuaternary: "#A0909D",
+            info: "#68849C", success: "#648A74", warning: "#A38252", danger: "#AC6D6A"
+        ),
     ]
 
     private static let builtInByID: [String: LGPalette] = Dictionary(

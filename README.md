@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 6.0" />
   <img src="https://img.shields.io/badge/Apple-macOS%2014%2B%20%7C%20iOS%2017%2B-3B5B8C?style=flat-square&logo=apple&logoColor=white" alt="macOS 与 iOS" />
   <img src="https://img.shields.io/badge/React-19-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19" />
-  <img src="https://img.shields.io/badge/Version-0.1.0-4B5563?style=flat-square" alt="版本 0.1.0" />
+  <img src="https://img.shields.io/badge/Version-0.1.1-4B5563?style=flat-square" alt="版本 0.1.1" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-52796F?style=flat-square" alt="MIT 许可证" /></a>
 </p>
 
@@ -38,7 +38,7 @@
 | :--- | :--- |
 | **零第三方依赖** | Swift 端仅用 `Foundation` / `SwiftUI` 与系统原生框架；React 端仅用 `react` / `react-dom`，不捆绑额外 UI、CSS、图标或图表库。 |
 | **双轨液态玻璃** | 内容区采用轻光学渐变底板，长时间阅读干净通透且不拖慢帧率；悬浮工具栏、胶囊与弹窗在 `macOS 26+` / `iOS 26+` 自动启用原生 `.glassEffect(...)`，低版本或关闭开关时平滑回退到高对比度实底。 |
-| **14 套高对比度色系** | 内置 8 套东方典雅矿彩与 6 套现代撞色，覆盖 19 项语义色角色；切换色系与浅/深外观时自动校准对比度，保障文本与主按钮清晰可读。 |
+| **16 套高对比度色系** | 内置 8 套东方典雅矿彩、6 套现代撞色与 2 套淡雅浅色（素雾微光、暖杏轻纱），覆盖 19 项语义色角色；切换色系与浅/深外观时自动校准对比度，保障文本与主按钮清晰可读。 |
 | **双端同源令牌** | 附带 `lg-export-tokens` 命令行工具，将原生端色盘、间距、圆角与动效参数一键导出为 `tokens.json` 与 `liquid-glass.css`，原生与 Web 视觉始终同步。 |
 | **覆盖常用与进阶组件** | 从排版、按钮、表单、导航、反馈弹层到虚拟化数据网格、`⌘K` 命令面板、惯性滑动确认与 12 类矢量图表，一套库即可搭完完整业务界面。 |
 | **默认中文 · 双语对齐** | 内置简体中文（`zh-Hans`）与英文（`en`）共 209 条词条 1:1 对齐，无需额外初始化即可匹配系统语言。 |
@@ -46,36 +46,31 @@
 ### 在线互动演示与实拍截图
 
 > [!TIP]
-> 无需本地编译，直接打开 **[在线互动组件库](https://jiliang6666.github.io/LiquidGlassUI/)**（默认浅色模式），即可实时体验 7 大分类、14 套色系、深浅色与液态玻璃开关、`⌘K` 命令面板、拖拽分栏及 12 类图表。
+> 无需本地编译，直接打开 **[在线互动组件库](https://jiliang6666.github.io/LiquidGlassUI/)**（默认浅色模式 · **素雾微光 `suwu`**），即可实时体验 7 大分类、16 套色系（含新增「淡雅浅色」）、深浅色与液态玻璃开关、`⌘K` 命令面板、拖拽分栏及 12 类图表。
 
 #### macOS 原生 SwiftUI（`LiquidGlassGallery`）
 
-| 液态玻璃模式（OS 26+ 折射光影） | 低版本兼容回退（关闭液态玻璃） |
+| 液态玻璃模式 · 素雾微光（工作台总览） | 低版本兼容回退（关闭液态玻璃） |
 | :---: | :---: |
-| <img src="docs/screenshots/gallery-overview.png" alt="macOS 液态玻璃模式总览" width="100%" /> | <img src="docs/screenshots/gallery-classic-fallback.png" alt="macOS 低版本实底回退效果" width="100%" /> |
+| <img src="docs/screenshots/gallery-overview.png" alt="macOS 液态玻璃模式工作台总览" width="100%" /> | <img src="docs/screenshots/gallery-classic-fallback.png" alt="macOS 低版本实底回退效果" width="100%" /> |
 
 #### React 19 网页版（`web/` · GitHub Pages）
 
-| 浅色模式 · 14 套色系（苍澜炽金） | 深色模式 · 现代撞色（珊瑚海盐） |
+| 总览与快速上手（素雾微光 · 默认浅色） | 外观与定制 · 16 套色系（素雾微光 · 淡雅浅色） |
 | :---: | :---: |
-| <img src="docs/screenshots/web-appearance-light.png" alt="React 浅色模式与 14 套色系" width="100%" /> | <img src="docs/screenshots/web-appearance-dark.png" alt="React 深色模式珊瑚海盐色系" width="100%" /> |
+| <img src="docs/screenshots/web-overview.png" alt="React 总览与快速上手" width="100%" /> | <img src="docs/screenshots/web-appearance-light.png" alt="React 浅色模式与 16 套色系" width="100%" /> |
 
-| 表单与输入控件 | 数据展示与 12 类液态玻璃图表 |
+| 深色模式 · 现代撞色（珊瑚海盐） | 表单与输入控件 |
 | :---: | :---: |
-| <img src="docs/screenshots/web-forms.png" alt="React 表单与输入控件" width="100%" /> | <img src="docs/screenshots/web-charts.png" alt="React 数据展示与图表" width="100%" /> |
+| <img src="docs/screenshots/web-appearance-dark.png" alt="React 深色模式珊瑚海盐色系" width="100%" /> | <img src="docs/screenshots/web-forms.png" alt="React 表单与输入控件" width="100%" /> |
 
-| 导航栏与高斯放大程序坞（Dock） | 反馈弹层与 `×3` 聚合通知 |
+| 12 类液态玻璃图表（默认趋势序列） | 导航组件（标签页 · 菜单 · 步骤条 · 分页） |
 | :---: | :---: |
-| <img src="docs/screenshots/web-navigation-dock.png" alt="React 导航与程序坞" width="100%" /> | <img src="docs/screenshots/web-feedback-toast.png" alt="React 反馈弹层与聚合通知" width="100%" /> |
+| <img src="docs/screenshots/web-charts.png" alt="React 数据展示与 12 类图表" width="100%" /> | <img src="docs/screenshots/web-navigation-dock.png" alt="React 导航组件与分页器" width="100%" /> |
 
-<details>
-<summary><strong>展开查看：移动端自适应截图（<code>390×844</code>）</strong></summary>
-<br />
-<p align="center">
-  <img src="docs/screenshots/web-mobile.png" alt="React 移动端自适应效果 (390×844)" width="260" /><br />
-  <sub>小屏下侧栏自动收起为抽屉菜单，全部 7 大分类零横向溢出</sub>
-</p>
-</details>
+| 反馈弹层与 6 方位聚合通知 | 移动端自适应（`390×844`） |
+| :---: | :---: |
+| <img src="docs/screenshots/web-feedback-toast.png" alt="React 反馈弹层与聚合通知" width="100%" /> | <img src="docs/screenshots/web-mobile.png" alt="React 移动端自适应效果 (390×844)" width="260" /> |
 
 ---
 
@@ -98,7 +93,7 @@
 ```swift
 // swift-tools-version: 6.0
 dependencies: [
-    .package(url: "https://github.com/jiliang6666/LiquidGlassUI.git", from: "0.1.0"),
+    .package(url: "https://github.com/jiliang6666/LiquidGlassUI.git", from: "0.1.1"),
     // 本地联调可用：.package(path: "../LiquidGlassUI"),
 ],
 targets: [
@@ -189,7 +184,7 @@ struct ContentView: View {
 ```
 
 > [!IMPORTANT]
-> 业务视图请统一通过 `@Environment(\.lgThemeTokens)` 读取语义色（如 `theme.accent`、`theme.success`、`theme.warning`、`theme.danger`、`theme.border`），**避免硬编码 `.blue` / `.red` 等系统色**，这样切换 14 套色系及深浅色时全界面才能保持和谐统一。
+> 业务视图请统一通过 `@Environment(\.lgThemeTokens)` 读取语义色（如 `theme.accent`、`theme.success`、`theme.warning`、`theme.danger`、`theme.border`），**避免硬编码 `.blue` / `.red` 等系统色**，这样切换 16 套色系及深浅色时全界面才能保持和谐统一。
 
 ---
 
@@ -268,7 +263,7 @@ export function App() {
 }
 ```
 
-> 网页版默认以**浅色模式**打开（`LG_DEFAULT_PREFERENCES.mode = 'light'`），用户切换偏好后会自动保存在 `localStorage` 中。
+> 网页版默认以**浅色模式 + 素雾微光（`suwu`）**打开（`LG_DEFAULT_PREFERENCES`），用户切换偏好后会自动保存在 `localStorage` 中。
 
 ---
 
@@ -277,7 +272,7 @@ export function App() {
 使用内置的 `lg-export-tokens` 工具，将全量或单套色系导出为 JSON 与 CSS 变量：
 
 ```bash
-# 同时导出 tokens.json 与 liquid-glass.css（全部 14 套色系）
+# 同时导出 tokens.json 与 liquid-glass.css（全部 16 套色系）
 swift run lg-export-tokens --format both --output ./dist-tokens
 
 # 仅导出单套色系 CSS 至标准输出
@@ -303,9 +298,9 @@ swift run lg-export-tokens --help
 
 ## 三、核心设计体系
 
-### 3.1 色彩系统：14 套内置色系与 19 项语义色
+### 3.1 色彩系统：16 套内置色系与 19 项语义色
 
-默认色系为 **`yunshan`（云山积雪）**。全部色系均包含 19 项语义角色，并支持按 `色系 ID → light / dark → 角色键` 独立覆写，互不影响。
+Swift 原生端默认色系为 **`yunshan`（云山积雪）**，GitHub Pages 网页演示默认使用浅色模式的 **`suwu`（素雾微光）**。全部色系均包含 19 项语义角色，并支持按 `色系 ID → light / dark → 角色键` 独立覆写，互不影响。
 
 | 典雅矿彩（8 套） | ID | 调性 | 现代撞色（6 套） | ID | 调性 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -317,6 +312,13 @@ swift run lg-export-tokens --help
 | 绛雪疏影 | `jiangxue` | 绛红 · 淡粉 · 雪色 | 珊瑚海盐 | `shanhu` | 珊瑚玫橘 · 海盐青蓝 · 鼠尾草绿 |
 | 烟萝映棠 | `yanluo` | 烟紫 · 棠粉 · 素白 | | | |
 | 松风留白 | `songfeng` | 墨绿 · 灰绿 · 米纸 | | | |
+
+| 淡雅浅色（2 套 · 新增） | ID | 调性 |
+| :--- | :--- | :--- |
+| **素雾微光** | `suwu` | 雾白青灰 · 晨露蓝 · 软银（极简清冷留白） |
+| **暖杏轻纱** | `ruanmi` | 米白亚麻 · 浅燕麦 · 柔雾杏（温润纸感留白） |
+
+> 高亮度浅色主色在深色模式下会由 `LGThemeResolver` 自动压深画布基调与卡片微染，确保深浅两套外观与增强对比度均通过 WCAG 校验。
 
 <details>
 <summary><strong>展开查看：19 项语义色角色、自定义品牌色系、自定义语义色与 <code>LGColor</code> 工具</strong></summary>
@@ -392,7 +394,7 @@ let badgeColor = theme.customColor("tag.priority") // 自动保障 WCAG 对比�
 
 ### 3.3 外观状态持久化与设置面板
 
-`LiquidGlassSettings` 提供开箱即用的 **`LGAppearanceSettingsPanel`**，集成外观模式、14 套色卡（底部色点展示全部 19 项内置色角色 + 自定义色槽，悬停显示作用模块）、背景/卡片透明度与柔和度滑块、悬浮玻璃实时预览及独立作用域高级调色。
+`LiquidGlassSettings` 提供开箱即用的 **`LGAppearanceSettingsPanel`**，集成外观模式、16 套色卡（底部 6 个核心色点悬停显示作用模块）、背景/卡片透明度与柔和度滑块、悬浮玻璃实时预览，以及精简后的 **6 个核心角色**高级调色（可选展开全部 19 项专家角色与自定义色槽）。
 
 | 内置存储 | 介质 | 特点 |
 | :--- | :--- | :--- |
@@ -700,6 +702,14 @@ LGDataGrid(
 
 ### 5.2 性能设计与实测基准
 
+- **滚动零阻塞与按需挂载**：
+  - SwiftUI 端移除根级 `@Published pointerScrolling` 环境广播，`LGScrollView` 在 macOS 15+ / iOS 18+ 使用原生 `.onScrollGeometryChange` / `.onScrollPhaseChange`；`LGTooltipAnchorBridge` 仅悬停时懒挂载；`LGDataGrid` 预计算列宽并按行隔离悬停，未溢出时不嵌套纵向滚动拦截滚轮。
+  - 双端 `LGRollingNumber`、`LGStatistic`、`LGStatisticCard`、`LGGauge`、`LGActivityRings` 默认关闭滚入/挂载入场动画（`animatesOnAppear` / `animateOnMount = false`），避免滚入视口时产生重影与并发渐变重绘，动态更新数值时仍保留完整平滑过渡。
+  - React 端使用静态 64×64 噪点纹理替代实时 `<feTurbulence>`、SVG 矢量光晕底描边替代 `drop-shadow` 滤镜，图表页默认展示「趋势序列」（可一键切换「全部 12 类」），并移除大卡片的 `content-visibility: auto` 以避免滚入同步布局尖峰。
+- **双端真机滚动实测**：
+  - macOS `-O Release`（`120Hz` 连续滚轮采样，「数据与图表」页）：主线程活跃采样从 `803` 降至 `349`（**-56.5%**），`CABackingStoreUpdate_` 从 `186` 降至 `27`（**-85.5%**），稳态往返滚动 CPU 渐变着色 `rgba64_shade` 降至 `0`。
+  - React `ego-browser`（ProMotion `120Hz`）：默认趋势序列 `117.1 fps`（平均 `8.54 ms`），全部 12 类 SVG 图表全开 `120.2 fps`（平均 `8.32 ms` / 最差帧 `9.3 ms`），表单组件 `120.0 fps`，外观与定制 `120.5 fps`。
+- **双轨进度与仪表美学**：液态玻璃模式下进度条、进度环、仪表盘、活动圆环与滑块采用纯极光双色渐变与柔和光晕；关闭液态玻璃时自动切换为纯平单色哑光与零光晕，兼容状态一目了然。
 - **O(1) 对比度求解**：线性亮度解析解替代二分迭代 `pow()`，毫秒级处理上万次色值校正。
 - **分层缓存**：`LGThemeResolver` 将色彩计算与透明度滑块解耦（拖滑块零重算）；内置色系零锁 `O(1)` 查找。
 - **零 CoreImage 流体背景**：双端统一采用 `192×192`（单纹理约 `147 KB`）12 段高斯衰减 `CGGradient` 缓存纹理与 GPU 漂移，滚动期间自动暂停。
@@ -708,9 +718,9 @@ LGDataGrid(
 | 基准项 | Swift Release（macOS arm64） | React Web（Node `bench.mjs`） |
 | :--- | :---: | :---: |
 | 对比度自动校正 × 10,000 | ~`1.97 ms` | ~`6.61 ms` |
-| 主题色盘解析（14 × 20 = 280 次） | ~`0.61 ms` | ~`0.51 ms` |
-| 透明度 / 强度滑块扫描（280 次） | ~`0.34 ms` | — |
-| 流体背景纹理生成（14 × 3 = 42 张） | ~`10.91 ms` | — |
+| 主题色盘解析（16 × 20 = 320 次） | ~`0.61 ms` | ~`0.51 ms` |
+| 透明度 / 强度滑块扫描（320 次） | ~`0.34 ms` | — |
+| 流体背景纹理生成（16 × 3 = 48 张） | ~`10.91 ms` | — |
 | 单调三次样条（500 点 × 50 轮） | ~`0.24 ms` | ~`8.86 ms` |
 | 高斯 KDE 分箱（1,000 × 20 轮） | ~`2.83 ms` | ~`8.37 ms` |
 | 箱线图统计（1,000 × 100 轮） | — | ~`12.73 ms` |
@@ -725,17 +735,17 @@ LGDataGrid(
 ```text
 LiquidGlassUI/
 ├── Sources/
-│   ├── LiquidGlassCore/       # 色彩数学、14 套色系、配置与存储协议（纯 Foundation）
+│   ├── LiquidGlassCore/       # 色彩数学、16 套色系、配置与存储协议（纯 Foundation）
 │   ├── LiquidGlassUI/         # SwiftUI 组件全集（14 个功能目录 + 本地化资源）
 │   ├── LiquidGlassSettings/   # 外观设置面板与通用表单控件
 │   └── LGExportTokens/        # tokens.json / liquid-glass.css 导出 CLI
 ├── Examples/
 │   └── LiquidGlassGallery/    # macOS 交互式 SwiftUI 预览应用
-├── Tests/                     # 11 个测试套件，共 87 项 Swift 单元测试与基准
+├── Tests/                     # 11 个测试套件，共 89 项 Swift 单元测试与基准
 ├── web/                       # React 19 + TypeScript 5 + Vite 6 网页版组件库与演示站
 │   ├── src/lib/               # 可复用组件库（导出入口 index.ts）
 │   ├── src/gallery/           # 7 大分区交互式演示页（GitHub Pages 站点源）
-│   └── tests/                 # 12 项纯函数单测（core.test.ts）与性能基准（bench.mjs）
+│   └── tests/                 # 13 项纯函数单测（core.test.ts）与性能基准（bench.mjs）
 ├── docs/screenshots/          # 双端演示截图
 └── .github/workflows/         # ci.yml（macOS/iOS/Web）与 pages.yml（GitHub Pages）
 ```
@@ -745,9 +755,9 @@ LiquidGlassUI/
 | Swift（macOS / iOS） | React 网页版（`web/`） |
 | :--- | :--- |
 | `swift build` — 编译全部目标 | `cd web && npm ci` — 安装依赖 |
-| `swift test` — 11 套件 / **87 项**测试 | `npm run dev` — 开发预览（`:5173`） |
+| `swift test` — 11 套件 / **89 项**测试 | `npm run dev` — 开发预览（`:5173`） |
 | `swift test -c release --filter PerformanceBenchmarksTests` | `npm run typecheck` — TS 严格检查 |
-| `swift run LiquidGlassGallery` — 启动 SwiftUI 预览 | `npm test` — **12 项**单测（Node `22.6+`） |
+| `swift run LiquidGlassGallery` — 启动 SwiftUI 预览 | `npm test` — **13 项**单测（Node `22.6+`） |
 | `xcodebuild build -scheme LiquidGlassUI -destination 'platform=iOS Simulator,id=<SIM_UDID>' -skipPackagePluginValidation -quiet` | `npm run bench` / `npm run build` / `npm run preview` |
 
 > **GitHub Pages 自动部署**：[`web/vite.config.ts`](web/vite.config.ts) 已配置 `base: './'`，推送至 `main` 的 `web/**` 变更会自动触发 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 构建并发布到 [https://jiliang6666.github.io/LiquidGlassUI/](https://jiliang6666.github.io/LiquidGlassUI/)。
@@ -766,5 +776,5 @@ LiquidGlassUI/
 
 ### 6.4 更新日志与许可证
 
-- **版本记录**：参见 [CHANGELOG.md](CHANGELOG.md)（当前版本 `0.1.0`）
+- **版本记录**：参见 [CHANGELOG.md](CHANGELOG.md)（当前版本 `0.1.1`）
 - **开源协议**：MIT — 详见 [LICENSE](LICENSE)
